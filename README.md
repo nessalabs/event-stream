@@ -1,63 +1,59 @@
 # Event stream
 
-A standalone Rust library for ordered immutable events, exact append retries, bounded replay, and replay-to-live subscriptions. Applications define their event schemas and payload bytes. Storage is injected through `EventStore`.
+A Rust library for an ordered, append-only list of events. You append events,
+read them back from any point, and follow new ones live. A reader that falls
+behind or reconnects catches up from where it stopped, then switches to live
+events in the same order.
 
-**Status: ADR 0001 implementation is in progress.** The memory runtime, optional official SQLite adapter, cursor tokens, and decoder path exist. Release gates and remaining findings are tracked in the [completion audit](docs/adr/001-event-stream/completion-audit.md). The package is not published, and performance qualification is not complete.
+Your application decides what an event means and what bytes it holds. The
+library decides the order and keeps the history. Storage plugs in through the
+`EventStore` trait: an in-memory store and an optional SQLite store come with
+it.
 
-For task-oriented lifecycle maps and current bounded-model evidence, start with
-the [state atlas](docs/state/README.md).
+**Status:** work in progress, not published. What is left is listed in the
+[completion audit](docs/adr/001-event-stream/completion-audit.md). The SQLite
+store survives a process restart on the macOS setup we tested. It is not
+proven to survive power loss.
 
-## Try the implementation
+## Get started
+
+You need Rust 1.85+.
 
 ```sh
 cargo test --locked --all-features --all-targets
 cargo run --locked --example custom_store
 cargo run --locked --example projection_reconnect
-cargo run --locked --features codec --example custom_decoder
-cargo run --locked --features snapshots --example snapshot_recovery
 ```
 
-The [operations guide](docs/operations.md) includes runnable SQLite walkthroughs
-for full capacity, closed backup, controlled restore, and replica catch-up after
-restart. Each walkthrough checks exact history and retains its databases for
-inspection.
+No features are on by default. Turn on what you need:
 
-The crate declares Rust 1.85. No optional features are enabled by default. Enable `sqlite` for the bundled official SQLite engine, `codec` for incremental decoding, and `snapshots` for snapshot publication and protected recovery. Memory-only consumers do not build SQLite or GPUI.
+| Feature | Adds |
+|---|---|
+| `sqlite` | The SQLite store (SQLite is bundled). |
+| `codec` | Decoding events from a byte stream as it arrives. |
+| `snapshots` | Saving snapshots and recovering from them. |
+| `test-support` | Pause points for crash tests. Not for normal builds. |
 
-`test-support` enables restore stage observers and controlled pauses used by
-the crash-test harness. Ordinary builds omit those hooks. Run the restore crash
-checks with `cargo test --locked --features sqlite,test-support --test sqlite_restore`.
+## How the code is laid out
 
-The runtime is generic over its store. Import adapters from `event_stream::infrastructure`; use the application ports exported by `event_stream` for append, reads, subscriptions, and shutdown. The examples show concrete construction with finite limits.
+- `src/domain/`: events, stream ids and cursors. Standard library only.
+- `src/application/`: the use cases and the traits (ports) that storage
+  implements.
+- `src/infrastructure/`: the memory and SQLite stores.
+- `src/ingestion/`: optional decoding of incoming bytes.
+- `verification/`: a separate desktop app that runs test scenarios and shows
+  the results. Run `just` to list its commands, and `just verify` to open it.
 
-SQLite currently declares process-restart persistence on the locally tested macOS configuration. This is not a power-loss guarantee. See [SQLite evidence](docs/adr/001-event-stream/sqlite-evidence.md) for transactions, ownership, engine settings, filesystem assumptions, and failure-test limitations. Linux CI is configured but has not yet been verified remotely.
+## Learn more
 
-## Architecture
-
-- `src/domain/`: stream identities, immutable events, records, and cursor value objects; standard library only.
-- `src/application/`: use cases, resource policy, runtime lifecycle, and injected ports.
-- `src/infrastructure/`: memory and SQLite adapters, transactions, and OS ownership.
-- `src/ingestion/`: optional framing and decoding through `EventSink`.
-- `verification/`: a separate GPUI consumer that displays executable scenario evidence.
-
-The [implementation contract](docs/adr/001-event-stream/implementation.md) explains these DDD boundaries. [AGENTS.md](AGENTS.md) records the coding, testing, resource, and writing rules.
-
-## Verification workspace
-
-Run `just` to list all available commands. `just check-build` checks every library target with all features and every verification-app target. It does not execute tests or open a window.
-
-Run `just verify` to open the native workstream sidebar and evidence panel. `just verify-list` lists registered scenarios; `just verify-scenario roadmap-audit` runs a harness check without opening the window. Planned production cases remain marked unimplemented until their callbacks are wired to the actual library. See [verification documentation](verification/README.md).
-
-## Design and roadmap
-
-New to event streams? Start with [the context guide](docs/adr/001-event-stream/context.md) for sources, cursors, reconnects, and failure scenarios.
-
-[ADR 0001](docs/adr/001-event-stream/adr.md), the [HLD](docs/adr/001-event-stream/hld.md), and the [LLD](docs/adr/001-event-stream/lld.md) define the architecture and acceptance requirements. The [performance design](docs/adr/001-event-stream/performance.md) covers allocations, scheduling, schemas, and operating-system I/O. [Release checks](docs/adr/001-event-stream/release-checks.md) distinguish configured checks from verified evidence.
-
-The [ordered roadmap](docs/adr/README.md) continues beyond the first durable foundation into explicit lifecycle, snapshots, retention, captured-input recovery, and replication. Application source I/O, authorization, event meaning, and external effects remain application responsibilities.
-
-The implementation goal includes ADRs 0005–0010. Their contracts, code, examples
-and resource/failure evidence remain required work; writing the roadmap alone
-does not complete those phases.
-
-The proposal originated in `nessa-agent`; the important context is documented here. This repository owns its implementation and sequential ADR numbers. No external conversation link is required to understand the design.
+- [Context guide](docs/adr/001-event-stream/context.md): start here if event
+  streams are new to you.
+- [State atlas](docs/state/README.md): how each part changes state, with model
+  checks.
+- [Operations guide](docs/operations.md): SQLite backup, restore and catch-up
+  walkthroughs.
+- [ADR 0001](docs/adr/001-event-stream/adr.md) and the
+  [roadmap of later ADRs](docs/adr/README.md).
+- [SQLite evidence](docs/adr/001-event-stream/sqlite-evidence.md) and
+  [release checks](docs/adr/001-event-stream/release-checks.md).
+- [AGENTS.md](AGENTS.md): coding, testing and writing rules.
