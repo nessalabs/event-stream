@@ -103,5 +103,40 @@
     "from": "/\\ receipt /\\ expected = savedExpected /\\ action = savedAction",
     "to": "/\\ receipt /\\ action = savedAction",
     "rule": "ExactReceiptRequest"
+  },
+  {
+    "owner": "fence",
+    "name": "replay-before-raise",
+    "from": "Replay(w) == /\\ phase[w] = \"raised\"",
+    "to": "Replay(w) == /\\ phase[w] \\in {\"acquired\", \"raised\"}",
+    "rule": "ReplayComplete"
+  },
+  {
+    "owner": "fence",
+    "name": "commit-with-only-the-early-check",
+    "from": "Len(log) < MaxLog\n             /\\ epoch[w] >= fence",
+    "to": "Len(log) < MaxLog",
+    "rule": "NoWriteBelowFence"
+  },
+  {
+    "owner": "fence",
+    "name": "open-without-raising",
+    "from": "fence' = Max(fence, epoch[w])",
+    "to": "fence' = fence",
+    "rule": "ReplayComplete"
+  },
+  {
+    "owner": "change-feed",
+    "name": "revision-without-the-write-lock",
+    "from": "               /\\ holder = 0",
+    "to": "               /\\ TRUE",
+    "rule": "NoSkippedChange"
+  },
+  {
+    "owner": "change-feed",
+    "name": "cursor-past-what-was-read",
+    "from": "cursor' = CHOOSE r \\in fresh : \\A s \\in fresh : s <= r",
+    "to": "cursor' = revision",
+    "rule": "NoSkippedChange"
   }
 ]

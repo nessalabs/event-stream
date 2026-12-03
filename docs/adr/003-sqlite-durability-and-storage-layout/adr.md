@@ -20,6 +20,8 @@ Compare explicit journal/synchronization configurations under the same intended 
 
 Hold runtime ownership across open, recovery, migrations, I/O, and close. Database write locking does not replace this lifetime rule. Do not replace SQLite with a new engine to chase an unproven advantage.
 
+Amended 2026-12-03: the ownership rule is now "one writer per fence epoch" ([ADR 0001](../001-event-stream/adr.md)). SQLite keeps its file lock, so only one handle is open at a time, and it also stores the fence: open refuses an epoch below the stored fence and raises it otherwise, so a leader that lost its lease cannot reopen the file and write after a newer leader. The same file holds the stream catalog and change-feed revisions (`event_store_fence`, `event_stream_catalog`), kept current by triggers and filled in for an existing store on its first open.
+
 ## Ordered work
 
 1. Select and pin the binding, engine build, platform support, and packaging. Implement the section 22 contract in the [LLD](../001-event-stream/lld.md#22-sqlite-adapter-implementation-plan).
@@ -32,7 +34,7 @@ Hold runtime ownership across open, recovery, migrations, I/O, and close. Databa
 
 - Shared contracts pass against memory and SQLite with identical logical results.
 - Restart recovers committed bytes, cursors, and retry identities. Unknown outcomes resolve without duplicate records.
-- Two runtimes/processes cannot acquire the same store. Ownership is not released while an old worker can still write.
+- Two runtimes/processes cannot acquire the same store. Ownership is not released while an old worker can still write. A store opened with an epoch below its stored fence is refused as deposed.
 - Durable append and replay meet the budgets established in ADR 0002. Growing history does not cause full-journal startup allocation or unindexed replay.
 - Required flush behavior is documented and verified at the adapter boundary. Process-kill evidence is not presented as a power-cut test.
 - The first release includes working custom-store, decoder, and reconnect examples with documented finite defaults.

@@ -117,11 +117,41 @@ snapshot-plus-suffix bootstrap, history cleanup, restart, and later catch-up.
 Restoring an origin rotates its identity and detaches replication state; do not
 resume old replication requests against it as if it were the same origin.
 
+## Share one store between processes
+
+A deployment that runs more than one gateway process keeps its history in one
+shared Postgres store per organization (enable the `postgres` feature). The
+adapter does not open connections: the caller passes a `PostgresConnections`
+source, so pooling, TLS and credentials stay with the deployment. Each store
+lives in one Postgres schema the caller names.
+
+```text
+lease gives leader B epoch 8
+B: PostgresStore::open(fence = 8)   -> fence 7 -> 8, then B replays
+A (epoch 7): append                 -> Err(Deposed { fence: 8 }), nothing stored
+B: changes_since(revision)          -> every name changed after it, once each
+```
+
+The lease is not part of this library. Run it in the deployment, and give each
+new leader a larger epoch than the last. A follower learns about writes by
+reading `changes_since` after a wake or on a poll timer; set
+`notify_channel` so each write sends an empty `pg_notify` the deployment can
+turn into wakes. See [the fence](state/fence.md) and
+[the change feed](state/change-feed.md).
+
+Run the shared contract against a local Postgres with:
+
+```sh
+EVENT_STREAM_POSTGRES_URL="host=localhost user=postgres password=postgres dbname=es_test" \
+  cargo test --locked --features sqlite,postgres --test core_memory --test sqlite_fence --test postgres_fence
+```
+
 ## Guarantees and limits
 
 The currently tested durable profile is process restart on local macOS SQLite.
 The examples do not establish power-loss safety, network filesystem support,
-automatic failover, or release performance budgets. See the
+automatic failover, or release performance budgets. The Postgres adapter passes
+the shared contract on Postgres 16; its durability is Postgres's own. See the
 [SQLite evidence](adr/001-event-stream/sqlite-evidence.md) and
 [completion audit](adr/001-event-stream/completion-audit.md).
 

@@ -161,13 +161,15 @@ A slow subscriber does not receive an unlimited private copy of live history. If
 
 Some sources cannot pause safely. The application must then choose a bounded spool, stop the source, or explicitly accept loss. The library cannot turn unlimited incoming data into unlimited reliable storage. Likewise, disk-full errors stop new durable writes; v1 does not silently delete old history.
 
-## 11. Why one runtime owner per store?
+## 11. Why one writer per fence epoch?
 
-Many producers and subscribers can share one runtime through cloned handles. However, a second independent runtime cannot open the same store concurrently in v1.
+> Amended 2026-12-03. The rule was "one runtime owner per store". It is now "one writer per fence epoch": several processes may open a shared store (Postgres), but only the one holding the newest epoch can write.
+
+Many producers and subscribers can share one runtime through cloned handles. A second runtime may open the same shared store only with a newer epoch from the deployment's lease. Opening raises the store's fence to that epoch, which deposes the older runtime: its next write is refused inside the write's own transaction, and it stops and tells its subscribers. A local SQLite store still refuses a second open while the first holds the file lock.
 
 This gives one place to coordinate writes, subscriber wakeups, and recovery. Without it, a second writer could commit an event while the first runtime's subscribers remain unaware. Multiple independent writers require additional coordination that v1 does not implement.
 
-Different stores can have different owners. After the owning process exits and ownership is safely acquired again, a new runtime can recover the durable store. This is restart recovery, not a distributed failover system.
+Different stores can have different owners. After the owning process exits and ownership is safely acquired again, a new runtime can recover the durable store. With a shared store, a new leader can take over while the old one is still running: the fence makes the hand-over safe, and the lease (owned by the deployment, not this library) decides who gets the next epoch.
 
 ## 12. Problems, responses, and remaining responsibilities
 

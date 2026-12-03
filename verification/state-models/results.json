@@ -1,16 +1,16 @@
 {
-  "date": "2026-11-03T09:27:07.612Z",
-  "documents": 14,
+  "date": "2026-12-03T20:55:05.126Z",
+  "documents": 16,
   "baselines": [
     {
       "owner": "append",
-      "id": "7ba1d75c-040d-40c0-a04b-7a53e312216b",
+      "id": "31c03d22-3383-49e6-875d-5de549bbf7e0",
       "state": "passed",
       "message": "Every rule held. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:08.231Z",
+        "date": "2026-12-03T20:55:08.013Z",
         "config": "tla/AppendIdentity.cfg",
         "modelDigest": "272dd0947b92a87945ffd47fa1b3dba7304d91b27fce663636788d6ecb1eec6f",
         "states": 3,
@@ -23,14 +23,55 @@
       }
     },
     {
+      "owner": "change-feed",
+      "id": "daf0d481-a28c-4650-908f-d408f570323f",
+      "state": "passed",
+      "message": "Every rule held. This checks the design, not the code.",
+      "result": {
+        "sourceRevision": "a1dc53fe988ac32fd7f1cdd3651e94546fbca5cd",
+        "checker": "tlc-1.7.4",
+        "date": "2026-12-03T20:55:14.493Z",
+        "config": "tla/ChangeFeed.cfg",
+        "modelDigest": "a8ec6252af5c6076de65b05ae7f564b3cdd22aee83d750b6b0a128038f04ad3c",
+        "states": 83,
+        "held": [
+          "NoSkippedChange",
+          "DeliversCommitted"
+        ],
+        "broke": [],
+        "unchecked": []
+      }
+    },
+    {
+      "owner": "fence",
+      "id": "290581ee-1fd2-42d8-bc1f-facbbe4c0221",
+      "state": "passed",
+      "message": "Every rule held. This checks the design, not the code.",
+      "result": {
+        "sourceRevision": "a1dc53fe988ac32fd7f1cdd3651e94546fbca5cd",
+        "checker": "tlc-1.7.4",
+        "date": "2026-12-03T20:55:21.343Z",
+        "config": "tla/StoreFence.cfg",
+        "modelDigest": "4d146b91240082cfb1f81305d7af980a51aa7fa9a63be59cfe53f43529cc7db5",
+        "states": 215,
+        "held": [
+          "NoWriteBelowFence",
+          "ReplayComplete",
+          "FenceBounded"
+        ],
+        "broke": [],
+        "unchecked": []
+      }
+    },
+    {
       "owner": "journal",
-      "id": "14faa224-2d86-4d24-bde4-bed56db841cd",
+      "id": "cb100284-03f3-4b95-aa7d-15058e72efc7",
       "state": "passed",
       "message": "Every rule held. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:11.489Z",
+        "date": "2026-12-03T20:55:34.326Z",
         "config": "tla/JournalCheckpoint.cfg",
         "modelDigest": "50a70015c1eaa8529b9c0af3d8d83bcf2989a1497cc889a569aa1ccf482fae78",
         "states": 64,
@@ -44,13 +85,13 @@
     },
     {
       "owner": "lifecycle",
-      "id": "0e8c2483-88db-48f3-a0a3-7c295dada235",
+      "id": "8a6a711c-7964-472b-8ccf-33e18c5b1941",
       "state": "passed",
       "message": "Every rule held. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:14.735Z",
+        "date": "2026-12-03T20:55:40.388Z",
         "config": "tla/LifecycleIdentity.cfg",
         "modelDigest": "3efdb5d28346db51539838e2f39e4a601c8eb243a81482da4bcc7364dcfef01b",
         "states": 10,
@@ -64,13 +105,13 @@
     },
     {
       "owner": "replay",
-      "id": "fac1cc3c-87f5-4955-9113-7941ff4938b8",
+      "id": "27ee9b6a-ab2a-46ee-8698-56c638433feb",
       "state": "passed",
       "message": "Every rule held. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:19.302Z",
+        "date": "2026-12-03T20:55:49.225Z",
         "config": "tla/ReplayWindow.cfg",
         "modelDigest": "6f1f13d1ba5300c5d914234f17ec2acf5663340e1f18ec94ea3d93bbd8708c34",
         "states": 48,
@@ -84,13 +125,13 @@
     },
     {
       "owner": "replication",
-      "id": "c673bc35-fd87-48a9-8195-20c63d0e62f8",
+      "id": "35c732fe-b79a-42de-8405-1f2d729d5094",
       "state": "passed",
       "message": "Every rule held. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:22.672Z",
+        "date": "2026-12-03T20:55:55.326Z",
         "config": "tla/ReplicaAcknowledgement.cfg",
         "modelDigest": "c4648fa8901987cac73827863c6cc3d9e45d434c28c9981035f7fefaabb2001e",
         "states": 6,
@@ -104,13 +145,13 @@
     },
     {
       "owner": "retention",
-      "id": "cf922e11-f52e-4f84-8fe6-10c7c8708c6a",
+      "id": "62536658-8232-4dff-9092-e2e3c4d2ecaf",
       "state": "passed",
       "message": "Every rule held. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:26.007Z",
+        "date": "2026-12-03T20:56:01.067Z",
         "config": "tla/RetentionProtection.cfg",
         "modelDigest": "accf5f0c4371696ada7a52e0d9e93a1e3ab1afcff80fe0530f7bdfa893baaf99",
         "states": 17,
@@ -124,13 +165,13 @@
     },
     {
       "owner": "snapshots",
-      "id": "75c11d21-ee13-411a-9b08-251c7c4b1a45",
+      "id": "324dffb3-bd40-440a-9ad5-1a246e829741",
       "state": "passed",
       "message": "Every rule held. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:29.496Z",
+        "date": "2026-12-03T20:56:06.123Z",
         "config": "tla/SnapshotPublication.cfg",
         "modelDigest": "690c26b3ec55e8b7f1896bfb9db291d03c1f6f6c65b4adaf8689af9f0496c119",
         "states": 11,
@@ -149,13 +190,13 @@
       "owner": "append",
       "expected": "SameContent",
       "passed": true,
-      "id": "bf316267-9ce4-4e9e-85cb-36194d3dd020",
+      "id": "c508cd5a-e3e8-4139-85d6-687f969d8ce9",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:09.553Z",
+        "date": "2026-12-03T20:55:10.350Z",
         "config": "tla/AppendIdentity.cfg",
         "modelDigest": "5edb6d2b5ae29b078e0fe29942bb06836710bb4fca50eb87cb557d2e3685fdca",
         "states": 5,
@@ -181,13 +222,13 @@
       "owner": "append",
       "expected": "OneStoredIdentity",
       "passed": true,
-      "id": "8c73819f-2280-4b7a-a428-4d178daad04b",
+      "id": "76a590b7-faa1-4e6a-9ad1-705dc20a3d14",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:10.836Z",
+        "date": "2026-12-03T20:55:13.360Z",
         "config": "tla/AppendIdentity.cfg",
         "modelDigest": "2e19c9d9f8f00de8fde773ff799f57e3ab46da819c94a4d8d29f29c3700b8632",
         "states": 5,
@@ -209,17 +250,248 @@
       }
     },
     {
+      "name": "revision-without-the-write-lock",
+      "owner": "change-feed",
+      "expected": "NoSkippedChange",
+      "passed": true,
+      "id": "284338a6-494d-4c78-bf1c-2935821fda00",
+      "state": "broke",
+      "message": "A rule broke. This checks the design, not the code.",
+      "result": {
+        "sourceRevision": "a1dc53fe988ac32fd7f1cdd3651e94546fbca5cd",
+        "checker": "tlc-1.7.4",
+        "date": "2026-12-03T20:55:16.996Z",
+        "config": "tla/ChangeFeed.cfg",
+        "modelDigest": "d359edcd7df0e075cf3a6696ff9eaf1ebf853350649d37ced7e8d554de7dfd4c",
+        "states": 175,
+        "held": [
+          "DeliversCommitted"
+        ],
+        "broke": [
+          {
+            "rule": "NoSkippedChange",
+            "path": [
+              "Start with holder is 0, revision is 0, committed is {}, allocated is <<0, 0>>, woken is FALSE, cursor is 0, delivered is {}.",
+              "Allocate: holder is 1, revision is 1, committed is {}, allocated is <<1, 0>>, woken is FALSE, cursor is 0, delivered is {}.",
+              "Allocate: holder is 2, revision is 2, committed is {}, allocated is <<1, 2>>, woken is FALSE, cursor is 0, delivered is {}.",
+              "Commit: holder is 0, revision is 2, committed is {2}, allocated is <<1, 0>>, woken is TRUE, cursor is 0, delivered is {}.",
+              "Read: holder is 0, revision is 2, committed is {2}, allocated is <<1, 0>>, woken is FALSE, cursor is 2, delivered is {2}.",
+              "Commit: holder is 0, revision is 2, committed is {1, 2}, allocated is <<0, 0>>, woken is TRUE, cursor is 2, delivered is {2}."
+            ],
+            "states": []
+          }
+        ],
+        "unchecked": []
+      }
+    },
+    {
+      "name": "cursor-past-what-was-read",
+      "owner": "change-feed",
+      "expected": "NoSkippedChange",
+      "passed": true,
+      "id": "ae5c2737-c0f3-4834-ab5f-ad70fcb5cac6",
+      "state": "broke",
+      "message": "A rule broke. This checks the design, not the code.",
+      "result": {
+        "sourceRevision": "a1dc53fe988ac32fd7f1cdd3651e94546fbca5cd",
+        "checker": "tlc-1.7.4",
+        "date": "2026-12-03T20:55:19.804Z",
+        "config": "tla/ChangeFeed.cfg",
+        "modelDigest": "fdc68eb088bd6c4b08b6c5bdf836be434bf15f8327692f510fd5812a6f352c7d",
+        "states": 117,
+        "held": [
+          "DeliversCommitted"
+        ],
+        "broke": [
+          {
+            "rule": "NoSkippedChange",
+            "path": [
+              "Start with holder is 0, revision is 0, committed is {}, allocated is <<0, 0>>, woken is FALSE, cursor is 0, delivered is {}.",
+              "Allocate: holder is 1, revision is 1, committed is {}, allocated is <<1, 0>>, woken is FALSE, cursor is 0, delivered is {}.",
+              "Commit: holder is 0, revision is 1, committed is {1}, allocated is <<0, 0>>, woken is TRUE, cursor is 0, delivered is {}.",
+              "Allocate: holder is 1, revision is 2, committed is {1}, allocated is <<2, 0>>, woken is TRUE, cursor is 0, delivered is {}.",
+              "Read: holder is 1, revision is 2, committed is {1}, allocated is <<2, 0>>, woken is FALSE, cursor is 2, delivered is {1}.",
+              "Commit: holder is 0, revision is 2, committed is {1, 2}, allocated is <<0, 0>>, woken is TRUE, cursor is 2, delivered is {1}."
+            ],
+            "states": []
+          }
+        ],
+        "unchecked": []
+      }
+    },
+    {
+      "name": "replay-before-raise",
+      "owner": "fence",
+      "expected": "ReplayComplete",
+      "passed": true,
+      "id": "a2a23741-df80-4d17-a57e-bd42f51371d8",
+      "state": "broke",
+      "message": "A rule broke. This checks the design, not the code.",
+      "result": {
+        "sourceRevision": "a1dc53fe988ac32fd7f1cdd3651e94546fbca5cd",
+        "checker": "tlc-1.7.4",
+        "date": "2026-12-03T20:55:25.312Z",
+        "config": "tla/StoreFence.cfg",
+        "modelDigest": "3ea163fe9c6e2325144e2980fbeafb4d100584c9831afe873e1c9ecae6068cf4",
+        "states": 871,
+        "held": [
+          "FenceBounded"
+        ],
+        "broke": [
+          {
+            "rule": "ReplayComplete",
+            "path": [
+              "Start with pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<0, 0>>, phase is <<\"idle\", \"idle\">>, fence is 0, nextEpoch is 1, log is <<>>.",
+              "Acquire: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"acquired\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Replay: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Begin: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Acquire: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"acquired\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Replay: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Commit: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<1>>."
+            ],
+            "states": []
+          },
+          {
+            "rule": "NoWriteBelowFence",
+            "path": [
+              "Start with pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<0, 0>>, phase is <<\"idle\", \"idle\">>, fence is 0, nextEpoch is 1, log is <<>>.",
+              "Acquire: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"acquired\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Replay: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Begin: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Acquire: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"acquired\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Replay: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Begin: pending is <<TRUE, TRUE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Commit: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<2>>.",
+              "Commit: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<2, 1>>."
+            ],
+            "states": []
+          }
+        ],
+        "unchecked": []
+      }
+    },
+    {
+      "name": "commit-with-only-the-early-check",
+      "owner": "fence",
+      "expected": "NoWriteBelowFence",
+      "passed": true,
+      "id": "6e48dc25-5977-4b60-8b06-7ed20308f7b7",
+      "state": "broke",
+      "message": "A rule broke. This checks the design, not the code.",
+      "result": {
+        "sourceRevision": "a1dc53fe988ac32fd7f1cdd3651e94546fbca5cd",
+        "checker": "tlc-1.7.4",
+        "date": "2026-12-03T20:55:29.073Z",
+        "config": "tla/StoreFence.cfg",
+        "modelDigest": "4826cf90ae85249e4394e15801be556b462c2c498a2686c0a97e1b06da5a1a5f",
+        "states": 255,
+        "held": [
+          "FenceBounded"
+        ],
+        "broke": [
+          {
+            "rule": "ReplayComplete",
+            "path": [
+              "Start with pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<0, 0>>, phase is <<\"idle\", \"idle\">>, fence is 0, nextEpoch is 1, log is <<>>.",
+              "Acquire: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"acquired\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Raise: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"raised\", \"idle\">>, fence is 1, nextEpoch is 2, log is <<>>.",
+              "Replay: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 1, nextEpoch is 2, log is <<>>.",
+              "Begin: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 1, nextEpoch is 2, log is <<>>.",
+              "Acquire: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"acquired\">>, fence is 1, nextEpoch is 3, log is <<>>.",
+              "Raise: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"raised\">>, fence is 2, nextEpoch is 3, log is <<>>.",
+              "Replay: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 2, nextEpoch is 3, log is <<>>.",
+              "Commit: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 2, nextEpoch is 3, log is <<1>>."
+            ],
+            "states": []
+          },
+          {
+            "rule": "NoWriteBelowFence",
+            "path": [
+              "Start with pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<0, 0>>, phase is <<\"idle\", \"idle\">>, fence is 0, nextEpoch is 1, log is <<>>.",
+              "Acquire: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"acquired\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Raise: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"raised\", \"idle\">>, fence is 1, nextEpoch is 2, log is <<>>.",
+              "Replay: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 1, nextEpoch is 2, log is <<>>.",
+              "Begin: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 1, nextEpoch is 2, log is <<>>.",
+              "Acquire: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"acquired\">>, fence is 1, nextEpoch is 3, log is <<>>.",
+              "Raise: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"raised\">>, fence is 2, nextEpoch is 3, log is <<>>.",
+              "Replay: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 2, nextEpoch is 3, log is <<>>.",
+              "Begin: pending is <<TRUE, TRUE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 2, nextEpoch is 3, log is <<>>.",
+              "Commit: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 2, nextEpoch is 3, log is <<2>>.",
+              "Commit: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 2, nextEpoch is 3, log is <<2, 1>>."
+            ],
+            "states": []
+          }
+        ],
+        "unchecked": []
+      }
+    },
+    {
+      "name": "open-without-raising",
+      "owner": "fence",
+      "expected": "ReplayComplete",
+      "passed": true,
+      "id": "fe234a3b-60a6-4f4a-8ab0-459be3737796",
+      "state": "broke",
+      "message": "A rule broke. This checks the design, not the code.",
+      "result": {
+        "sourceRevision": "a1dc53fe988ac32fd7f1cdd3651e94546fbca5cd",
+        "checker": "tlc-1.7.4",
+        "date": "2026-12-03T20:55:33.103Z",
+        "config": "tla/StoreFence.cfg",
+        "modelDigest": "16b5ce1dbaf6112315571b58b8538d6dad69c0a55de310c321b3a8140f6a6b65",
+        "states": 389,
+        "held": [
+          "FenceBounded"
+        ],
+        "broke": [
+          {
+            "rule": "ReplayComplete",
+            "path": [
+              "Start with pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<0, 0>>, phase is <<\"idle\", \"idle\">>, fence is 0, nextEpoch is 1, log is <<>>.",
+              "Acquire: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"acquired\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Raise: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"raised\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Replay: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Begin: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Acquire: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"acquired\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Raise: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"raised\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Replay: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Commit: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<1>>."
+            ],
+            "states": []
+          },
+          {
+            "rule": "NoWriteBelowFence",
+            "path": [
+              "Start with pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<0, 0>>, phase is <<\"idle\", \"idle\">>, fence is 0, nextEpoch is 1, log is <<>>.",
+              "Acquire: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"acquired\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Raise: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"raised\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Replay: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Begin: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 0>>, phase is <<\"replayed\", \"idle\">>, fence is 0, nextEpoch is 2, log is <<>>.",
+              "Acquire: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"acquired\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Raise: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"raised\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Replay: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Begin: pending is <<TRUE, TRUE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<>>.",
+              "Commit: pending is <<TRUE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<2>>.",
+              "Commit: pending is <<FALSE, FALSE>>, seen is <<0, 0>>, epoch is <<1, 2>>, phase is <<\"replayed\", \"replayed\">>, fence is 0, nextEpoch is 3, log is <<2, 1>>."
+            ],
+            "states": []
+          }
+        ],
+        "unchecked": []
+      }
+    },
+    {
       "name": "checkpoint-uncaptured-source",
       "owner": "journal",
       "expected": "CapturedBeforeCheckpoint",
       "passed": true,
-      "id": "9fd2ac06-1dcf-4d4b-a2fe-399a1507d309",
+      "id": "df0e8408-cc03-4f48-95aa-3502c76bed78",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:12.795Z",
+        "date": "2026-12-03T20:55:36.962Z",
         "config": "tla/JournalCheckpoint.cfg",
         "modelDigest": "7d9af5f135743e603cf2508fbfe12552317a0d175186b929c75d3f9fe176ae1f",
         "states": 87,
@@ -244,13 +516,13 @@
       "owner": "journal",
       "expected": "OutputBeforeCheckpoint",
       "passed": true,
-      "id": "3a80b2f8-86ae-4ab0-b7fe-54cd2f9b7791",
+      "id": "805fca3f-2a12-4ff9-a413-f8aef8f4a58c",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:14.134Z",
+        "date": "2026-12-03T20:55:39.268Z",
         "config": "tla/JournalCheckpoint.cfg",
         "modelDigest": "d8a948e5966970bfa41d1f724af59915303c0839b1a112b85abb5e75b74edd33",
         "states": 126,
@@ -275,13 +547,13 @@
       "owner": "lifecycle",
       "expected": "CurrentLifetime",
       "passed": true,
-      "id": "c1cb5991-ca45-4f7f-9c1c-ddeb70c02a44",
+      "id": "93f5b87f-6975-4cd8-be3e-beb9ced2e2c6",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:15.939Z",
+        "date": "2026-12-03T20:55:42.758Z",
         "config": "tla/LifecycleIdentity.cfg",
         "modelDigest": "c47442b41e60270eb6e205ad6a4617b9ad0028e85123a745dbd345e3a29cadbe",
         "states": 18,
@@ -306,13 +578,13 @@
       "owner": "lifecycle",
       "expected": "ExactReceiptRequest",
       "passed": true,
-      "id": "528fe78f-b96c-48f9-90a3-657b07a77a79",
+      "id": "05c86912-9078-46c3-abf3-69b098914642",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:17.257Z",
+        "date": "2026-12-03T20:55:45.311Z",
         "config": "tla/LifecycleIdentity.cfg",
         "modelDigest": "3f78eee130336888df5cc8af806d7c9e1fe4410a567172a71f8d035a6db9e17b",
         "states": 14,
@@ -338,13 +610,13 @@
       "owner": "lifecycle",
       "expected": "ExactReceiptRequest",
       "passed": true,
-      "id": "6dd21533-24a8-43eb-8646-526d88a718b9",
+      "id": "180cc2c6-60dc-4e14-853d-ce31f254d0a3",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:18.624Z",
+        "date": "2026-12-03T20:55:48.082Z",
         "config": "tla/LifecycleIdentity.cfg",
         "modelDigest": "39294f87e131c9844a67a708531447afcd0be53e03ff5a61f7f9462c2bc806d8",
         "states": 14,
@@ -370,13 +642,13 @@
       "owner": "replay",
       "expected": "RetainedStart",
       "passed": true,
-      "id": "39362e4a-eaf2-40b4-bfc3-6e175c2cf1ec",
+      "id": "e2daa140-4e71-476e-b743-af6801fcdbad",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:20.645Z",
+        "date": "2026-12-03T20:55:51.578Z",
         "config": "tla/ReplayWindow.cfg",
         "modelDigest": "204e285f177f47a5e665f921d9be608b4e8f66a9e53b017dca4d1ff2151c696b",
         "states": 63,
@@ -402,13 +674,13 @@
       "owner": "replay",
       "expected": "CommittedEnd",
       "passed": true,
-      "id": "ced42cf9-d63f-42f5-bfb6-3e538ad611ef",
+      "id": "e484592e-964f-4127-a7ba-2b236e403b32",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:22.014Z",
+        "date": "2026-12-03T20:55:53.969Z",
         "config": "tla/ReplayWindow.cfg",
         "modelDigest": "5b3df95be10773fb783cc25bca5e64e1606cf31bc29f6e68b7adff7e00c85215",
         "states": 68,
@@ -433,13 +705,13 @@
       "owner": "replication",
       "expected": "DestinationBeforeAck",
       "passed": true,
-      "id": "333c0601-626f-42b5-97fa-21276883fca5",
+      "id": "0ae02700-e1ad-40d9-a79b-5283709b8a7e",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:23.981Z",
+        "date": "2026-12-03T20:55:58.016Z",
         "config": "tla/ReplicaAcknowledgement.cfg",
         "modelDigest": "3649babd924c198e10640ff46db3da7318929d0b90fb5799c8c632bebf6b0f54",
         "states": 9,
@@ -465,13 +737,13 @@
       "owner": "replication",
       "expected": "MatchingReceipt",
       "passed": true,
-      "id": "e74af577-98a9-4229-a092-5abafe2ca3a5",
+      "id": "b0ed6d34-7dec-4914-afb5-be3a9a2f70f1",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:25.315Z",
+        "date": "2026-12-03T20:55:59.887Z",
         "config": "tla/ReplicaAcknowledgement.cfg",
         "modelDigest": "364f3ea29e461b7304ffcf0606ac3afe116342ea03c8fa7572cbb2a53a28e1d6",
         "states": 6,
@@ -504,13 +776,13 @@
       "owner": "retention",
       "expected": "RecoveryProtected",
       "passed": true,
-      "id": "d84d5da4-8e88-4630-857d-8e2a2df9c47e",
+      "id": "feb448a9-f720-44b6-b090-b9ff07253034",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:27.346Z",
+        "date": "2026-12-03T20:56:03.191Z",
         "config": "tla/RetentionProtection.cfg",
         "modelDigest": "032d142ea68d98ddf91719700565f33a14ded16adcede552631f9ecd3af7c990",
         "states": 19,
@@ -536,13 +808,13 @@
       "owner": "retention",
       "expected": "ReplicaProtected",
       "passed": true,
-      "id": "e23eed49-d239-4a89-8e64-2f78070006bc",
+      "id": "ddd717fb-7bea-4001-b871-3e54f66d6c18",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:28.683Z",
+        "date": "2026-12-03T20:56:05.139Z",
         "config": "tla/RetentionProtection.cfg",
         "modelDigest": "d08894ae8f3fbbaaa2ef94c61011e6d502aff1b0a458534a45594b8266875fc3",
         "states": 25,
@@ -567,13 +839,13 @@
       "owner": "snapshots",
       "expected": "CompleteVerification",
       "passed": true,
-      "id": "f4795a33-51f2-4141-855e-519c65c458a6",
+      "id": "059d22a0-9156-40fd-8f7e-4f1632ba32fb",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:30.801Z",
+        "date": "2026-12-03T20:56:08.230Z",
         "config": "tla/SnapshotPublication.cfg",
         "modelDigest": "de5e3de7b0f327a2983f5132d7219434e7deed9285d03fe42c3fcdf07621a3ae",
         "states": 15,
@@ -598,13 +870,13 @@
       "owner": "snapshots",
       "expected": "MatchingDigest",
       "passed": true,
-      "id": "2c60c1ab-4687-499e-909e-128fcb0f7a8a",
+      "id": "4897c34c-bc0a-4616-8581-dba585bc1a2d",
       "state": "broke",
       "message": "A rule broke. This checks the design, not the code.",
       "result": {
         "sourceRevision": "e16580f3d3602a1ff9966e89d4915be4e752aea0",
         "checker": "tlc-1.7.4",
-        "date": "2026-11-03T09:27:32.111Z",
+        "date": "2026-12-03T20:56:10.080Z",
         "config": "tla/SnapshotPublication.cfg",
         "modelDigest": "82051d0e8b49c0c8ff8deec25909be28f1c32e79ee5a041fb1ee7f6f76eb4942",
         "states": 12,

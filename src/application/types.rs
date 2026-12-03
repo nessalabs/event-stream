@@ -80,6 +80,11 @@ pub enum Error {
     },
     StoreInUse,
     OwnershipLost,
+    /// The store's fence is above this handle's epoch: a newer leader owns
+    /// the store. Nothing was written, and this handle can never write again.
+    Deposed {
+        fence: FenceEpoch,
+    },
     StoreCorrupt(String),
     UnsupportedFormat(u32),
     Closed,
@@ -91,6 +96,19 @@ impl std::fmt::Display for Error {
     }
 }
 impl std::error::Error for Error {}
+impl Error {
+    /// Errors after which a runtime must stop: the store can no longer be
+    /// trusted, or another writer now owns it. One list, used everywhere.
+    pub fn ends_runtime(&self) -> bool {
+        matches!(
+            self,
+            Self::OwnershipLost
+                | Self::StoreCorrupt(_)
+                | Self::RuntimeFaulted(_)
+                | Self::Deposed { .. }
+        )
+    }
+}
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnresolvedAppend {

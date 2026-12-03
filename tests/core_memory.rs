@@ -1,5 +1,5 @@
 mod common;
-use event_stream::infrastructure::{MemoryStore, MemoryStoreOptions};
+use event_stream::infrastructure::{MemoryShare, MemoryStore, MemoryStoreOptions};
 use event_stream::*;
 
 #[cfg(feature = "snapshots")]
@@ -863,4 +863,29 @@ async fn generated_lifecycle_sequence_matches_the_name_state_model() {
             )),
         }
     }
+}
+
+struct MemoryFence(MemoryShare);
+
+impl common::fence::FenceHarness for MemoryFence {
+    type Store = MemoryStore;
+    fn options(&self, epoch: FenceEpoch) -> MemoryStoreOptions {
+        MemoryStoreOptions {
+            fence: epoch,
+            share: Some(self.0.clone()),
+            ..MemoryStoreOptions::default()
+        }
+    }
+    fn concurrent(&self) -> bool {
+        true
+    }
+}
+
+#[tokio::test]
+async fn memory_store_passes_fence_contract() {
+    let anchor = MemoryStore::open(MemoryStoreOptions::default())
+        .await
+        .unwrap();
+    common::fence::run_fence_contract(MemoryFence(anchor.share())).await;
+    drop(anchor);
 }

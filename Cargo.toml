@@ -14,6 +14,7 @@ retention = ["snapshots"]
 source-journal = ["codec", "retention"]
 replication = ["snapshots", "retention"]
 test-support = []
+postgres = ["dep:tokio-postgres"]
 
 [dependencies]
 async-trait = "=0.1.92"
@@ -23,6 +24,7 @@ rusqlite = { version = "=0.40.2", features = ["bundled"], optional = true }
 
 fs2 = { version = "=0.4.3", optional = true }
 sha2 = { version = "=0.10.9", optional = true }
+tokio-postgres = { version = "=0.7.19", optional = true, default-features = false, features = ["runtime"] }
 
 [dev-dependencies]
 libc = "=0.2.189"

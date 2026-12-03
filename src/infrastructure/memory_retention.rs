@@ -236,6 +236,7 @@ impl MemoryStore {
         history.record_generations.insert(offset, event.generation);
         history.records.insert(offset, record.clone());
         history.tail = offset;
+        let changed = history.key.id.clone();
         history.logical_bytes = history
             .logical_bytes
             .checked_add(stored_bytes as u64)
@@ -243,6 +244,7 @@ impl MemoryStore {
         state.history_records += 1;
         state.history_bytes += stored_bytes;
         state.retry_receipt_rows += 1;
+        state.record_change(&changed);
         state.retry_receipt_bytes += stored_bytes as u64;
         #[cfg(feature = "replication")]
         Self::apply_replication_append(

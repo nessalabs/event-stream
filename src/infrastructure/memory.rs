@@ -1,3 +1,4 @@
+use crate::application::ChangeWaker;
 #[cfg(feature = "retention")]
 use crate::application::RetentionStoreConfig;
 #[cfg(feature = "source-journal")]
@@ -23,7 +24,10 @@ use std::{
 };
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 
 #[cfg(feature = "snapshots")]
@@ -59,6 +63,24 @@ pub struct MemoryStoreOptions {
     pub replica_destination: ReplicaDestinationConfig,
     #[cfg(feature = "replication")]
     pub replication_clock: Arc<dyn crate::application::DurableReplicationClock>,
+    /// The epoch this handle writes under. Open raises the store's fence to it.
+    pub fence: FenceEpoch,
+    /// Open another handle on an existing store instead of a new store.
+    pub share: Option<MemoryShare>,
+}
+
+/// One in-memory store that several handles (for example two runtimes, an old
+/// and a new leader) can open. Get it from `MemoryStore::share`.
+#[derive(Clone)]
+pub struct MemoryShare {
+    state: Arc<Mutex<State>>,
+    waker: Arc<ChangeWaker>,
+}
+
+impl std::fmt::Debug for MemoryShare {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MemoryShare")
+    }
 }
 
 #[cfg(feature = "snapshots")]
@@ -109,6 +131,8 @@ impl Default for MemoryStoreOptions {
             replica_destination: ReplicaDestinationConfig::default(),
             #[cfg(feature = "replication")]
             replication_clock: Arc::new(ProcessDurableReplicationClock),
+            fence: FenceEpoch::UNFENCED,
+            share: None,
         }
     }
 }
@@ -133,22 +157,27 @@ impl crate::application::DurableReplicationClock for ProcessDurableReplicationCl
 #[derive(Debug)]
 pub struct MemoryStore {
     pub(super) options: MemoryStoreOptions,
-    pub(super) state: Mutex<State>,
+    pub(super) state: Arc<Mutex<State>>,
+    pub(super) epoch: FenceEpoch,
+    pub(super) waker: Arc<ChangeWaker>,
+    handle_closed: AtomicBool,
 }
 
 #[derive(Debug)]
 pub(super) struct State {
     pub(super) streams: HashMap<StreamId, StreamEntry>,
-    retired: VecDeque<StreamHistory>,
+    pub(super) fence: FenceEpoch,
+    pub(super) feed: super::memory_fence::Feed,
+    pub(super) retired: VecDeque<StreamHistory>,
     pub(super) history_records: usize,
     pub(super) history_bytes: usize,
-    stream_metadata_bytes: usize,
+    pub(super) stream_metadata_bytes: usize,
     lifecycle_receipts: HashMap<LifecycleOperationId, LifecycleReceipt>,
     #[cfg(feature = "retention")]
     pub(super) operation_ids: std::collections::HashSet<Box<str>>,
     lifecycle_receipt_bytes: usize,
-    retired_lifetimes: usize,
-    retired_metadata_bytes: usize,
+    pub(super) retired_lifetimes: usize,
+    pub(super) retired_metadata_bytes: usize,
     #[cfg(feature = "snapshots")]
     snapshots: HashMap<SnapshotId, MemorySnapshot>,
     #[cfg(feature = "snapshots")]
@@ -305,6 +334,29 @@ pub(super) struct StreamHistory {
     pub(super) retained_retry_records: BTreeMap<(RetryGeneration, EventId), Arc<Record>>,
     #[cfg(feature = "retention")]
     pub(super) logical_bytes: u64,
+}
+
+impl StreamHistory {
+    pub(super) fn empty(key: StreamKey) -> Self {
+        Self {
+            key,
+            records: BTreeMap::new(),
+            event_offsets: HashMap::new(),
+            tail: 0,
+            #[cfg(feature = "retention")]
+            floor: 0,
+            #[cfg(feature = "retention")]
+            retry_policy: RetryPolicyState::Lifetime,
+            #[cfg(feature = "retention")]
+            generated_event_offsets: BTreeMap::new(),
+            #[cfg(feature = "retention")]
+            record_generations: BTreeMap::new(),
+            #[cfg(feature = "retention")]
+            retained_retry_records: BTreeMap::new(),
+            #[cfg(feature = "retention")]
+            logical_bytes: 0,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -477,10 +529,32 @@ impl MemoryStore {
         Ok((lease, expires))
     }
 
+    /// Every operation enters here, so this is where a closed or deposed
+    /// handle stops. Holding the guard is the transaction: a fence raised by
+    /// another handle is seen by every operation that starts after it.
     pub(super) fn lock(&self) -> Result<std::sync::MutexGuard<'_, State>> {
+        if self.handle_closed.load(Ordering::Acquire) {
+            return Err(Error::Closed);
+        }
+        let state = self.lock_any()?;
+        if state.fence > self.epoch {
+            return Err(Error::Deposed { fence: state.fence });
+        }
+        Ok(state)
+    }
+
+    pub(super) fn lock_any(&self) -> Result<std::sync::MutexGuard<'_, State>> {
         self.state
             .lock()
             .map_err(|_| Error::StoreCorrupt("memory store lock poisoned".into()))
+    }
+
+    /// A handle for opening more handles on this same store.
+    pub fn share(&self) -> MemoryShare {
+        MemoryShare {
+            state: self.state.clone(),
+            waker: self.waker.clone(),
+        }
     }
 
     fn validate_options(options: &MemoryStoreOptions) -> Result<()> {
@@ -561,10 +635,26 @@ impl EventStore for MemoryStore {
 
     async fn open(options: Self::Options) -> Result<Self> {
         Self::validate_options(&options)?;
+        if let Some(share) = options.share.clone() {
+            let store = Self {
+                epoch: options.fence,
+                options,
+                state: share.state,
+                waker: share.waker,
+                handle_closed: AtomicBool::new(false),
+            };
+            store.raise_fence()?;
+            return Ok(store);
+        }
         Ok(Self {
+            epoch: options.fence,
+            waker: Arc::new(ChangeWaker::default()),
+            handle_closed: AtomicBool::new(false),
             options,
-            state: Mutex::new(State {
+            state: Arc::new(Mutex::new(State {
                 streams: HashMap::new(),
+                fence: FenceEpoch::UNFENCED,
+                feed: Default::default(),
                 retired: VecDeque::new(),
                 history_records: 0,
                 history_bytes: 0,
@@ -702,7 +792,11 @@ impl EventStore for MemoryStore {
                 #[cfg(feature = "replication")]
                 replication_commit_times: HashMap::new(),
                 closed: false,
-            }),
+            })),
+        })
+        .and_then(|store| {
+            store.raise_fence()?;
+            Ok(store)
         })
     }
 
@@ -763,26 +857,13 @@ impl EventStore for MemoryStore {
         };
         state.streams.insert(
             id.clone(),
-            StreamEntry::Active(StreamHistory {
-                key: key.clone(),
-                records: BTreeMap::new(),
-                event_offsets: HashMap::new(),
-                tail: 0,
-                #[cfg(feature = "retention")]
-                floor: 0,
-                #[cfg(feature = "retention")]
-                retry_policy: RetryPolicyState::Lifetime,
-                #[cfg(feature = "retention")]
-                generated_event_offsets: BTreeMap::new(),
-                #[cfg(feature = "retention")]
-                record_generations: BTreeMap::new(),
-                #[cfg(feature = "retention")]
-                retained_retry_records: BTreeMap::new(),
-                #[cfg(feature = "retention")]
-                logical_bytes: 0,
-            }),
+            StreamEntry::Active(StreamHistory::empty(key.clone())),
         );
         state.stream_metadata_bytes += metadata_bytes;
+        state.admit(id);
+        state.record_change(id);
+        drop(state);
+        self.waker.wake();
         Ok(key)
     }
 
@@ -860,6 +941,9 @@ impl EventStore for MemoryStore {
             stored_bytes,
             replication_now,
         );
+        state.record_change(&stream.id);
+        drop(state);
+        self.waker.wake();
         Ok(AppendReceipt {
             record,
             kind: AppendKind::Inserted,
@@ -994,7 +1078,13 @@ impl EventStore for MemoryStore {
     }
 
     async fn close(&self) -> Result<()> {
-        self.lock()?.closed = true;
+        if self.handle_closed.swap(true, Ordering::AcqRel) {
+            return Ok(());
+        }
+        // The store itself closes with its last handle.
+        if Arc::strong_count(&self.state) == 1 {
+            self.lock_any()?.closed = true;
+        }
         Ok(())
     }
 }
@@ -1087,27 +1177,17 @@ impl LifecycleStore for MemoryStore {
             state.retired.push_back(history);
         }
         let next = match replacement {
-            Some(key) => StreamEntry::Active(StreamHistory {
-                key,
-                records: BTreeMap::new(),
-                event_offsets: HashMap::new(),
-                tail: 0,
-                #[cfg(feature = "retention")]
-                floor: 0,
-                #[cfg(feature = "retention")]
-                retry_policy: RetryPolicyState::Lifetime,
-                #[cfg(feature = "retention")]
-                generated_event_offsets: BTreeMap::new(),
-                #[cfg(feature = "retention")]
-                record_generations: BTreeMap::new(),
-                #[cfg(feature = "retention")]
-                retained_retry_records: BTreeMap::new(),
-                #[cfg(feature = "retention")]
-                logical_bytes: 0,
-            }),
+            Some(key) => StreamEntry::Active(StreamHistory::empty(key)),
             None => StreamEntry::Unavailable(request.expected.clone()),
         };
+        let reset = matches!(next, StreamEntry::Active(_));
         state.streams.insert(request.expected.id.clone(), next);
+        if reset {
+            state.admit(&request.expected.id);
+        } else {
+            state.unadmit(&request.expected.id);
+        }
+        state.record_change(&request.expected.id);
         if retires_active {
             state.retired_lifetimes += 1;
             state.retired_metadata_bytes += retired_charge;
@@ -1120,6 +1200,8 @@ impl LifecycleStore for MemoryStore {
         state
             .operation_ids
             .insert(request.operation_id.as_str().into());
+        drop(state);
+        self.waker.wake();
         Ok(receipt)
     }
 
