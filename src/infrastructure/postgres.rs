@@ -52,6 +52,14 @@ pub struct PostgresOptions {
     /// When set, every committed write runs `pg_notify(channel, '')` in its
     /// transaction. The payload is empty: listeners read the change feed.
     pub notify_channel: Option<String>,
+    /// How long a write or an open waits for the store row before it gives
+    /// up with `Overloaded`. Without it, a new leader's open could wait
+    /// behind a frozen old leader's transaction until the server noticed.
+    pub lock_timeout: std::time::Duration,
+    /// How long a write transaction may sit idle before Postgres ends it.
+    /// This frees the store row from a leader that froze mid-write, so the
+    /// next leader's open goes through.
+    pub idle_in_transaction_timeout: std::time::Duration,
 }
 
 impl std::fmt::Debug for PostgresOptions {
@@ -61,6 +69,7 @@ impl std::fmt::Debug for PostgresOptions {
             .field("fence", &self.fence)
             .field("max_record_bytes", &self.max_record_bytes)
             .field("notify_channel", &self.notify_channel)
+            .field("lock_timeout", &self.lock_timeout)
             .finish_non_exhaustive()
     }
 }
@@ -74,6 +83,8 @@ impl PostgresOptions {
             max_record_bytes: 1024 * 1024,
             max_concurrent_reads: 64,
             notify_channel: None,
+            lock_timeout: std::time::Duration::from_secs(5),
+            idle_in_transaction_timeout: std::time::Duration::from_secs(10),
         }
     }
 
@@ -96,6 +107,14 @@ impl PostgresOptions {
             .is_some_and(|channel| !identifier(channel))
         {
             return Err(Error::InvalidConfig("invalid notify channel name".into()));
+        }
+        let millis = |d: std::time::Duration| d.as_millis();
+        if !(1..=i32::MAX as u128).contains(&millis(self.lock_timeout))
+            || !(1..=i32::MAX as u128).contains(&millis(self.idle_in_transaction_timeout))
+        {
+            return Err(Error::InvalidConfig(
+                "Postgres timeouts must be between 1 ms and i32::MAX ms".into(),
+            ));
         }
         if self.max_record_bytes == 0 || self.max_concurrent_reads == 0 {
             return Err(Error::InvalidConfig(
@@ -272,6 +291,10 @@ fn schema_sql(s: &str) -> String {
 fn sql_error(action: &str, error: tokio_postgres::Error) -> Error {
     if error.code() == Some(&SqlState::DISK_FULL) {
         return Error::CapacityExceeded;
+    }
+    if error.code() == Some(&SqlState::LOCK_NOT_AVAILABLE) {
+        // Another transaction held the store row past `lock_timeout`.
+        return Error::Overloaded;
     }
     match error.as_db_error() {
         Some(db) => {
@@ -554,11 +577,22 @@ impl PostgresStore {
             .map_err(|e| sql_error("begin snapshot read", e))
     }
 
+    /// Start a write transaction with the store's time limits. Every write
+    /// and every open start here, so none can wait on the store row forever
+    /// or hold it forever.
     async fn begin<'a>(&self, client: &'a mut Client) -> Result<Transaction<'a>> {
-        client
+        let tx = client
             .transaction()
             .await
-            .map_err(|e| sql_error("begin transaction", e))
+            .map_err(|e| sql_error("begin transaction", e))?;
+        tx.batch_execute(&format!(
+            "SET LOCAL lock_timeout = {}; SET LOCAL idle_in_transaction_session_timeout = {}",
+            self.options.lock_timeout.as_millis(),
+            self.options.idle_in_transaction_timeout.as_millis()
+        ))
+        .await
+        .map_err(|e| sql_error("set transaction limits", e))?;
+        Ok(tx)
     }
 
     /// Append every item or none, under the fence.

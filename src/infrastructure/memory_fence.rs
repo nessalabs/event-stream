@@ -10,6 +10,16 @@ use async_trait::async_trait;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+/// The replication clock reading a planned record commits with. Without the
+/// replication feature there is nothing to record.
+#[cfg(feature = "replication")]
+type ReplicationNow = DurableTimestampMillis;
+#[cfg(not(feature = "replication"))]
+type ReplicationNow = ();
+
+/// Per stream in one batch: planned tail, planned events, and bytes charged.
+type Planned = HashMap<StreamId, (u64, HashMap<EventId, NewEvent>, usize)>;
+
 /// Store-wide revision, each name's latest change, and admission positions.
 #[derive(Debug, Default)]
 pub(super) struct Feed {
@@ -97,19 +107,28 @@ impl MemoryStore {
     }
 
     /// The one rule for whether a fenced write may add plain records to a
-    /// history: not while it uses retry generations or is replicated.
+    /// history: not while it uses retry generations.
     #[allow(unused_variables)]
-    fn plain_write_allowed(state: &State, history: &StreamHistory) -> Result<()> {
+    fn plain_write_allowed(history: &StreamHistory) -> Result<()> {
         #[cfg(feature = "retention")]
         if !matches!(history.retry_policy, RetryPolicyState::Lifetime) {
             return Err(Error::RetryPolicyRequired);
         }
+        Ok(())
+    }
+
+    /// Check the stream's replicas can take `charged` more bytes (everything
+    /// this write adds to the stream so far), as a plain append does.
+    #[allow(unused_variables)]
+    fn replication_preflight(
+        &self,
+        state: &State,
+        stream: &StreamKey,
+        charged: usize,
+    ) -> Result<ReplicationNow> {
         #[cfg(feature = "replication")]
-        if state.origin_replicas_by_stream.contains_key(&history.key) {
-            return Err(Error::InvalidConfig(
-                "fenced writes do not write replicated streams".into(),
-            ));
-        }
+        return self.preflight_replication_append(state, stream, charged);
+        #[cfg(not(feature = "replication"))]
         Ok(())
     }
 
@@ -118,19 +137,19 @@ impl MemoryStore {
     fn plan_append(
         &self,
         state: &State,
-        planned: &mut HashMap<StreamId, (u64, HashMap<EventId, NewEvent>)>,
+        planned: &mut Planned,
         stream: &StreamKey,
         event: &NewEvent,
         charge: &mut (usize, usize),
-    ) -> Result<Option<u64>> {
+    ) -> Result<Option<(u64, ReplicationNow)>> {
         if event.accounted_bytes() > self.options.max_record_bytes {
             return Err(Error::PayloadTooLarge);
         }
         let history = Self::history(state, stream)?;
-        Self::plain_write_allowed(state, history)?;
-        let (tail, pending) = planned
+        Self::plain_write_allowed(history)?;
+        let (tail, pending, charged) = planned
             .entry(stream.id.clone())
-            .or_insert_with(|| (history.tail, HashMap::new()));
+            .or_insert_with(|| (history.tail, HashMap::new(), 0));
         let same =
             |stored: &NewEvent| stored.schema == event.schema && stored.payload == event.payload;
         if let Some(offset) = history.event_offsets.get(&event.id) {
@@ -170,17 +189,24 @@ impl MemoryStore {
         {
             return Err(Error::CapacityExceeded);
         }
+        let stream_charge = charged
+            .checked_add(stored_bytes)
+            .ok_or(Error::CapacityExceeded)?;
+        let now = self.replication_preflight(state, stream, stream_charge)?;
+        *charged = stream_charge;
         *tail = offset;
         pending.insert(event.id.clone(), event.clone());
-        Ok(Some(offset))
+        Ok(Some((offset, now)))
     }
 
     /// Store one planned record. Planning already checked every condition.
+    #[allow(unused_variables)]
     fn put_record(
         state: &mut State,
         stream: &StreamKey,
         offset: u64,
         event: NewEvent,
+        now: ReplicationNow,
     ) -> Arc<Record> {
         let stored_bytes = event.accounted_bytes() + 256;
         let record = Arc::new(Record {
@@ -201,6 +227,8 @@ impl MemoryStore {
         }
         state.history_records += 1;
         state.history_bytes += stored_bytes;
+        #[cfg(feature = "replication")]
+        Self::apply_replication_append(state, stream, offset, stored_bytes, now);
         record
     }
 
@@ -243,7 +271,7 @@ impl FencedStore for MemoryStore {
             let mut changed = Vec::new();
             for (item, offset) in batch.items().iter().zip(plan) {
                 let receipt = match offset {
-                    Some(offset) => {
+                    Some((offset, now)) => {
                         changed.push(item.stream.id.clone());
                         AppendReceipt {
                             record: Self::put_record(
@@ -251,6 +279,7 @@ impl FencedStore for MemoryStore {
                                 &item.stream,
                                 offset,
                                 item.event.clone(),
+                                now,
                             ),
                             kind: AppendKind::Inserted,
                         }
@@ -328,7 +357,7 @@ impl FencedStore for MemoryStore {
             } else {
                 match Self::history(state, &import.stream) {
                     Ok(history) if history.tail == import.after => {
-                        Self::plain_write_allowed(state, history)?;
+                        Self::plain_write_allowed(history)?;
                     }
                     Ok(history) => {
                         return Ok(Fenced::Stale(StaleWrite {
@@ -352,6 +381,13 @@ impl FencedStore for MemoryStore {
             {
                 return Err(Error::CapacityExceeded);
             }
+            // Every check runs before the first change, so a refusal stores nothing.
+            let mut nows = Vec::with_capacity(import.events.len());
+            let mut charged = 0usize;
+            for event in &import.events {
+                charged += event.accounted_bytes() + 256;
+                nows.push(self.replication_preflight(state, &import.stream, charged)?);
+            }
             if import.after == 0 {
                 state.streams.insert(
                     id.clone(),
@@ -371,9 +407,9 @@ impl FencedStore for MemoryStore {
                 }
             }
             let mut offset = import.after;
-            for event in &import.events {
+            for (event, now) in import.events.iter().zip(nows) {
                 offset += 1;
-                Self::put_record(state, &import.stream, offset, event.clone());
+                Self::put_record(state, &import.stream, offset, event.clone(), now);
             }
             state.record_change(id);
             Ok(Fenced::Applied(Bounds {

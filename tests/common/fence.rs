@@ -769,3 +769,60 @@ pub async fn assert_feed_matches_catalog<S: StreamCatalog + ChangeFeed>(store: &
         assert_eq!(store.bounds(&key).await.unwrap().tail.offset, tail);
     }
 }
+
+/// A fenced batch to a stream with a required replica keeps the same backlog
+/// accounting as a plain append: a batch that would overflow the backlog is
+/// refused whole, and one that fits grows it by every record.
+#[cfg(feature = "replication")]
+pub async fn fenced_batch_counts_replica_backlog<S, D>(origin: &S, destination: &D)
+where
+    S: FencedStore + ReplicationOriginStore,
+    D: ReplicaBatchDestinationStore,
+{
+    let key = origin
+        .create_if_absent(&id("fence/replicated"))
+        .await
+        .unwrap();
+    let stream = OriginStream {
+        origin: origin.origin_identity().await.unwrap(),
+        stream: key.clone(),
+    };
+    let replica = ReplicaId::new("fence-replica").unwrap();
+    origin
+        .attach_replica(AttachReplica {
+            operation_id: ReplicationOperationId::new("fence-attach").unwrap(),
+            replica: replica.clone(),
+            stream: stream.clone(),
+            destination_epoch: destination.destination_epoch().await.unwrap(),
+            max_backlog_bytes: 2048,
+            max_backlog_age: Duration::from_secs(60),
+            start: ReplicaStart::FromBeginning,
+        })
+        .await
+        .unwrap();
+    // Each record charges its payload plus 256 bytes: four of 400 bytes need
+    // 2,624, more than the 2,048 the replica may hold.
+    let big = batch(
+        (0..4)
+            .map(|n| (key.clone(), event(&format!("big-{n}"), &[1; 400])))
+            .collect(),
+    );
+    assert!(matches!(
+        origin.append_fenced(&big).await,
+        Err(Error::ReplicaBacklogExceeded { .. })
+    ));
+    assert_eq!(origin.bounds(&key).await.unwrap().tail.offset, 0);
+    let fits = batch(
+        (0..2)
+            .map(|n| (key.clone(), event(&format!("fits-{n}"), &[1; 400])))
+            .collect(),
+    );
+    assert!(origin
+        .append_fenced(&fits)
+        .await
+        .unwrap()
+        .applied()
+        .is_some());
+    let status = origin.replica_status(&replica, &stream).await.unwrap();
+    assert_eq!(status.backlog_records, 2);
+}

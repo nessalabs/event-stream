@@ -143,3 +143,18 @@ async fn the_feed_sees_writes_from_the_grouped_append_path() {
     store.close().await.unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(feature = "replication")]
+#[tokio::test]
+async fn sqlite_fenced_batch_counts_replica_backlog() {
+    let (path, dir) = temp_db("fence-replicated");
+    let origin = SqliteStore::open(SqliteOptions::new(&path)).await.unwrap();
+    let destination = event_stream::infrastructure::MemoryStore::open(
+        event_stream::infrastructure::MemoryStoreOptions::default(),
+    )
+    .await
+    .unwrap();
+    common::fence::fenced_batch_counts_replica_backlog(&origin, &destination).await;
+    origin.close().await.unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}

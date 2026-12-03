@@ -86,4 +86,12 @@ that no older leader's record appears after a newer leader's replay point, and
 that the fence never passes an epoch the lease handed out. Three negative
 controls each break the model: replay before the raise, a write with only the
 early check, and an open that does not raise the fence. Lease expiry and clocks
-are outside this model; the lease owns them.
+are outside this model; the lease owns them. So is the rule that each epoch goes
+to one holder: the fence tells epochs apart, not handles, so two handles opened
+with the same epoch could both write.
+
+A frozen leader must not stall the hand-over either. In Postgres a write holds
+the store row until it commits, so every write and every open runs with
+`lock_timeout` (an open that waits longer returns `Overloaded`, and the new
+leader tries again) and `idle_in_transaction_session_timeout` (Postgres ends a
+write transaction that went quiet, which frees the row).

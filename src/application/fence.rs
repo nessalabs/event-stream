@@ -118,6 +118,9 @@ impl StreamImport {
 /// that stores its rows. Every other write of a deposed handle (any port) is
 /// refused as well, and stores nothing. Reads on a deposed handle may still
 /// succeed or may return `Deposed`; a deposed leader should stop either way.
+///
+/// The fence tells epochs apart, not handles: two handles opened with the same
+/// epoch can both write. The lease must give each epoch to one holder only.
 #[async_trait]
 pub trait FencedStore: super::LifecycleStore {
     /// The epoch this handle was opened with. Open raised the fence to it.

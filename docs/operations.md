@@ -136,7 +136,9 @@ The lease is not part of this library. Run it in the deployment, and give each
 new leader a larger epoch than the last. A follower learns about writes by
 reading `changes_since` after a wake or on a poll timer; set
 `notify_channel` so each write sends an empty `pg_notify` the deployment can
-turn into wakes. See [the fence](state/fence.md) and
+turn into wakes. Each write and open runs with `lock_timeout` (default 5 s)
+and `idle_in_transaction_timeout` (default 10 s), so a leader that froze in the
+middle of a write cannot keep the next one out. See [the fence](state/fence.md) and
 [the change feed](state/change-feed.md).
 
 Run the shared contract against a local Postgres with:
