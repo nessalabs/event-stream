@@ -19,6 +19,8 @@ pub(super) struct Feed {
     next_position: u64,
     positions: HashMap<StreamId, u64>,
     by_position: BTreeMap<u64, StreamId>,
+    /// A change was recorded that readers have not been woken for yet.
+    pub(super) unannounced: bool,
 }
 
 impl State {
@@ -52,6 +54,7 @@ impl State {
 
     fn record_change_of(&mut self, stream: StreamKey, active: bool, tail: u64) {
         self.feed.revision += 1;
+        self.feed.unannounced = true;
         let revision = Revision(self.feed.revision);
         let id = stream.id.clone();
         if let Some(previous) = self.feed.latest.insert(
@@ -90,12 +93,24 @@ impl MemoryStore {
         if state.closed {
             return Err(Error::Closed);
         }
-        let outcome = write(&mut state)?;
-        drop(state);
-        if matches!(outcome, Fenced::Applied(_)) {
-            self.waker.wake();
+        write(&mut state)
+    }
+
+    /// The one rule for whether a fenced write may add plain records to a
+    /// history: not while it uses retry generations or is replicated.
+    #[allow(unused_variables)]
+    fn plain_write_allowed(state: &State, history: &StreamHistory) -> Result<()> {
+        #[cfg(feature = "retention")]
+        if !matches!(history.retry_policy, RetryPolicyState::Lifetime) {
+            return Err(Error::RetryPolicyRequired);
         }
-        Ok(outcome)
+        #[cfg(feature = "replication")]
+        if state.origin_replicas_by_stream.contains_key(&history.key) {
+            return Err(Error::InvalidConfig(
+                "fenced writes do not write replicated streams".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Check one append against the store and the batch so far, changing
@@ -112,16 +127,7 @@ impl MemoryStore {
             return Err(Error::PayloadTooLarge);
         }
         let history = Self::history(state, stream)?;
-        #[cfg(feature = "retention")]
-        if !matches!(history.retry_policy, RetryPolicyState::Lifetime) {
-            return Err(Error::RetryPolicyRequired);
-        }
-        #[cfg(feature = "replication")]
-        if state.origin_replicas_by_stream.contains_key(stream) {
-            return Err(Error::InvalidConfig(
-                "fenced batches do not write replicated streams".into(),
-            ));
-        }
+        Self::plain_write_allowed(state, history)?;
         let (tail, pending) = planned
             .entry(stream.id.clone())
             .or_insert_with(|| (history.tail, HashMap::new()));
@@ -321,7 +327,9 @@ impl FencedStore for MemoryStore {
                 }
             } else {
                 match Self::history(state, &import.stream) {
-                    Ok(history) if history.tail == import.after => {}
+                    Ok(history) if history.tail == import.after => {
+                        Self::plain_write_allowed(state, history)?;
+                    }
                     Ok(history) => {
                         return Ok(Fenced::Stale(StaleWrite {
                             index: 0,

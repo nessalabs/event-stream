@@ -134,9 +134,16 @@
   },
   {
     "owner": "change-feed",
-    "name": "cursor-past-what-was-read",
-    "from": "cursor' = CHOOSE r \\in fresh : \\A s \\in fresh : s <= r",
-    "to": "cursor' = revision",
+    "name": "through-from-uncommitted-revision",
+    "from": "THEN Max(next, visible) ELSE next",
+    "to": "THEN Max(next, revision) ELSE next",
+    "rule": "NoSkippedChange"
+  },
+  {
+    "owner": "change-feed",
+    "name": "every-page-counted-complete",
+    "from": "IF fresh = {next} THEN",
+    "to": "IF TRUE THEN",
     "rule": "NoSkippedChange"
   }
 ]

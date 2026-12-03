@@ -81,8 +81,9 @@ async fn fence_survives_restart_and_catalog_fills_for_an_older_store() {
             .collect::<Vec<_>>(),
         vec![first, second.clone()]
     );
-    let changes = store.changes_since(Revision(0), 16).await.unwrap();
-    assert!(changes.changes.is_empty(), "backfilled rows are revision 0");
+    // A follower starting from 0 sees the streams that existed before the
+    // upgrade, each at its own revision.
+    common::fence::assert_feed_matches_catalog(&store).await;
     let third = store
         .create_if_absent(&StreamId::new("old:c").unwrap())
         .await

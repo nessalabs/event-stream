@@ -15,10 +15,14 @@ pub(super) enum MemoryRetentionReceipt {
 }
 
 impl MemoryStore {
-    fn retention_lock(&self) -> RetentionResult<std::sync::MutexGuard<'_, State>> {
-        self.state
-            .lock()
-            .map_err(|_| RetentionError::CorruptStorage("memory store lock poisoned".into()))
+    /// A deposed handle is closed to retention: the port has no deposed outcome.
+    fn retention_lock(&self) -> RetentionResult<super::memory::Entered<'_>> {
+        self.enter().map_err(|refusal| match refusal {
+            super::memory::Refusal::Poisoned => {
+                RetentionError::CorruptStorage("memory store lock poisoned".into())
+            }
+            _ => RetentionError::Closed,
+        })
     }
 
     fn retention_history<'a>(
@@ -794,7 +798,7 @@ mod timestamp_cleanup_tests {
                 .await
                 .unwrap();
         }
-        let original_times = store.state.lock().unwrap().replication_commit_times[&stream].clone();
+        let original_times = store.lock_any().unwrap().replication_commit_times[&stream].clone();
         store
             .enable_retry_policy(EnableRetryPolicy {
                 operation_id: RetentionOperationId::new("enable").unwrap(),
@@ -821,7 +825,7 @@ mod timestamp_cleanup_tests {
                 .await
                 .unwrap();
             assert_eq!(progress.removed_event_rows, 1);
-            let state = store.state.lock().unwrap();
+            let state = store.lock_any().unwrap();
             let times = &state.replication_commit_times[&stream];
             assert_eq!(times.len(), 4096 - removed as usize);
             assert_eq!(

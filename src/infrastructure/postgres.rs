@@ -215,6 +215,13 @@ impl Sql {
     }
 }
 
+/// The schema name as a quoted identifier, so a name that is also an SQL
+/// keyword (`user`, say) still works. Validation allows only lowercase ASCII
+/// letters, digits and `_`, so the quotes never need escaping.
+fn quoted(schema: &str) -> String {
+    format!("\"{schema}\"")
+}
+
 fn schema_sql(s: &str) -> String {
     format!(
         "CREATE SCHEMA IF NOT EXISTS {s};
@@ -423,7 +430,7 @@ impl PostgresStore {
             .query_one(
                 &format!(
                     "SELECT position FROM {}.es_names WHERE public_id=$1",
-                    self.options.schema
+                    quoted(&self.options.schema)
                 ),
                 &[&id.as_str()],
             )
@@ -516,7 +523,7 @@ impl PostgresStore {
         tx.execute(
             &format!(
                 "UPDATE {}.es_names SET tail=$2,revision=$3 WHERE public_id=$1",
-                self.options.schema
+                quoted(&self.options.schema)
             ),
             &[&id.as_str(), &as_i64(tail)?, &revision],
         )
@@ -532,6 +539,19 @@ impl PostgresStore {
         tx.commit().await.map_err(|_| unknown())?;
         self.waker.wake();
         Ok(())
+    }
+
+    /// A read-only transaction with one snapshot. Every read of more than one
+    /// statement runs in one, so a write committing between its statements
+    /// (a reset and cleanup, say) can never look like a missing record.
+    async fn snapshot<'a>(&self, client: &'a mut Client) -> Result<Transaction<'a>> {
+        client
+            .build_transaction()
+            .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+            .read_only(true)
+            .start()
+            .await
+            .map_err(|e| sql_error("begin snapshot read", e))
     }
 
     async fn begin<'a>(&self, client: &'a mut Client) -> Result<Transaction<'a>> {
@@ -801,7 +821,7 @@ impl EventStore for PostgresStore {
     async fn open(options: Self::Options) -> Result<Self> {
         options.validate()?;
         let store = Self {
-            sql: Sql::new(&options.schema),
+            sql: Sql::new(&quoted(&options.schema)),
             options,
             closed: AtomicBool::new(false),
             waker: ChangeWaker::default(),
@@ -820,13 +840,13 @@ impl EventStore for PostgresStore {
         let exists: bool = tx
             .query_one(
                 "SELECT to_regclass($1) IS NOT NULL",
-                &[&format!("{}.es_store", store.options.schema)],
+                &[&format!("{}.es_store", quoted(&store.options.schema))],
             )
             .await
             .map_err(|e| sql_error("look up store", e))?
             .get(0);
         if !exists {
-            tx.batch_execute(&schema_sql(&store.options.schema))
+            tx.batch_execute(&schema_sql(&quoted(&store.options.schema)))
                 .await
                 .map_err(|e| sql_error("create schema", e))?;
         }
@@ -834,7 +854,7 @@ impl EventStore for PostgresStore {
             .query_one(
                 &format!(
                     "SELECT format_version FROM {}.es_store WHERE singleton",
-                    store.options.schema
+                    quoted(&store.options.schema)
                 ),
                 &[],
             )
@@ -851,7 +871,7 @@ impl EventStore for PostgresStore {
             .query_opt(
                 &format!(
                     "UPDATE {}.es_store SET fence=$1 WHERE singleton AND fence<=$1 RETURNING fence",
-                    store.options.schema
+                    quoted(&store.options.schema)
                 ),
                 &[&epoch],
             )
@@ -939,9 +959,10 @@ impl EventStore for PostgresStore {
     }
 
     async fn lookup_event(&self, stream: &StreamKey, id: &EventId) -> Result<Option<Arc<Record>>> {
-        let client = self.connection().await?;
-        let (lifetime, _) = self.active(&**client, stream).await?;
-        self.lookup_in(&**client, stream, lifetime, id).await
+        let mut client = self.connection().await?;
+        let tx = self.snapshot(&mut client).await?;
+        let (lifetime, _) = self.active(&tx, stream).await?;
+        self.lookup_in(&tx, stream, lifetime, id).await
     }
 
     async fn bounds(&self, stream: &StreamKey) -> Result<Bounds> {
@@ -963,8 +984,9 @@ impl EventStore for PostgresStore {
         if limits.max_records == 0 || limits.max_bytes == 0 {
             return Err(Error::InvalidConfig("page limits must be nonzero".into()));
         }
-        let client = self.connection().await?;
-        let (lifetime, tail) = self.active(&**client, stream).await?;
+        let mut client = self.connection().await?;
+        let client = self.snapshot(&mut client).await?;
+        let (lifetime, tail) = self.active(&client, stream).await?;
         if after > tail || through > tail {
             return Err(Error::CursorAhead {
                 tail: Cursor::new(stream.clone(), tail),
@@ -1042,9 +1064,8 @@ impl EventStore for PostgresStore {
     }
 
     async fn close(&self) -> Result<()> {
-        if self.closed.swap(true, Ordering::AcqRel) {
-            return Err(Error::Closed);
-        }
+        // Closing twice is fine, as for the memory store.
+        self.closed.store(true, Ordering::Release);
         Ok(())
     }
 }
@@ -1359,13 +1380,7 @@ impl ChangeFeed for PostgresStore {
         validate_listing_limit(limit)?;
         let mut client = self.connection().await?;
         // One snapshot for the rows and the store revision.
-        let tx = client
-            .build_transaction()
-            .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
-            .read_only(true)
-            .start()
-            .await
-            .map_err(|e| sql_error("begin change read", e))?;
+        let tx = self.snapshot(&mut client).await?;
         let rows = tx
             .query(
                 &self.sql.changes,

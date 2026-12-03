@@ -5,10 +5,14 @@ EXTENDS Naturals, FiniteSets
 \* hints: they may be lost or repeated, so the reader also polls.
 CONSTANTS MaxRevision
 Writers == {1, 2}
-VARIABLES revision, holder, allocated, committed, cursor, delivered, woken
-vars == <<revision, holder, allocated, committed, cursor, delivered, woken>>
+VARIABLES revision, visible, holder, allocated, committed, cursor, delivered, woken
+vars == <<revision, visible, holder, allocated, committed, cursor, delivered, woken>>
+
+Max(a, b) == IF a > b THEN a ELSE b
+Min(S) == CHOOSE r \in S : \A s \in S : r <= s
 
 Init == /\ revision = 0
+        /\ visible = 0
         /\ holder = 0
         /\ allocated = [w \in Writers |-> 0]
         /\ committed = {}
@@ -23,10 +27,12 @@ Allocate(w) == /\ allocated[w] = 0 /\ revision < MaxRevision
                /\ holder' = w
                /\ revision' = revision + 1
                /\ allocated' = [allocated EXCEPT ![w] = revision + 1]
-               /\ UNCHANGED <<committed, cursor, delivered, woken>>
+               /\ UNCHANGED <<visible, committed, cursor, delivered, woken>>
 
 Commit(w) == /\ allocated[w] # 0
              /\ committed' = committed \cup {allocated[w]}
+             \* The store row's revision commits with the write.
+             /\ visible' = Max(visible, allocated[w])
              /\ allocated' = [allocated EXCEPT ![w] = 0]
              /\ holder' = IF holder = w THEN 0 ELSE holder
              /\ woken' = TRUE
@@ -36,19 +42,24 @@ Commit(w) == /\ allocated[w] # 0
 Abort(w) == /\ allocated[w] # 0
             /\ allocated' = [allocated EXCEPT ![w] = 0]
             /\ holder' = IF holder = w THEN 0 ELSE holder
-            /\ UNCHANGED <<revision, committed, cursor, delivered, woken>>
+            /\ UNCHANGED <<revision, visible, committed, cursor, delivered, woken>>
 
 LoseWake == /\ woken /\ woken' = FALSE
-            /\ UNCHANGED <<revision, holder, allocated, committed, cursor, delivered>>
+            /\ UNCHANGED <<revision, visible, holder, allocated, committed, cursor, delivered>>
 
-\* Woken or on its poll timer, the reader reads changes after its cursor and
-\* moves the cursor to the highest committed revision it saw.
+\* Woken or on its poll timer, the reader reads one page after its cursor, in
+\* one snapshot. A page holds at most one change here (the smallest fresh
+\* revision). A page that holds every fresh change is complete, and then the
+\* cursor moves to the store's committed revision read in the same snapshot.
 Read == LET fresh == {r \in committed : r > cursor} IN
-        /\ fresh # {}
-        /\ delivered' = delivered \cup fresh
-        /\ cursor' = CHOOSE r \in fresh : \A s \in fresh : s <= r
+        /\ IF fresh = {}
+           THEN /\ cursor' = Max(cursor, visible)
+                /\ UNCHANGED delivered
+           ELSE LET next == Min(fresh) IN
+                /\ delivered' = delivered \cup {next}
+                /\ cursor' = IF fresh = {next} THEN Max(next, visible) ELSE next
         /\ woken' = FALSE
-        /\ UNCHANGED <<revision, holder, allocated, committed>>
+        /\ UNCHANGED <<revision, visible, holder, allocated, committed>>
 
 Next == LoseWake \/ Read \/ \E w \in Writers : Allocate(w) \/ Commit(w) \/ Abort(w)
 Spec == Init /\ [][Next]_vars

@@ -416,13 +416,22 @@ impl MemoryStore {
     }
 }
 
+impl MemoryStore {
+    /// A deposed handle is closed to replication: the port has no deposed outcome.
+    fn replication_lock(&self) -> ReplicationResult<super::memory::Entered<'_>> {
+        self.enter().map_err(|refusal| match refusal {
+            super::memory::Refusal::Poisoned => {
+                ReplicationError::CorruptStorage("memory store lock poisoned".into())
+            }
+            _ => ReplicationError::Closed,
+        })
+    }
+}
+
 #[async_trait]
 impl ReplicationOriginStore for MemoryStore {
     async fn origin_identity(&self) -> ReplicationResult<OriginId> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -433,10 +442,7 @@ impl ReplicationOriginStore for MemoryStore {
         &self,
         request: AttachReplica,
     ) -> ReplicationResult<AttachReplicaReceipt> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -570,10 +576,7 @@ impl ReplicationOriginStore for MemoryStore {
         replica: &ReplicaId,
         stream: &OriginStream,
     ) -> ReplicationResult<ReplicaStatus> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -590,10 +593,7 @@ impl ReplicationOriginStore for MemoryStore {
         &self,
         request: PrepareReplicaBatch,
     ) -> ReplicationResult<PrepareReplicaBatchReceipt> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -717,10 +717,7 @@ impl ReplicationOriginStore for MemoryStore {
         &self,
         request: AcknowledgeReplicaBatch,
     ) -> ReplicationResult<AcknowledgeReplicaBatchReceipt> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -832,10 +829,7 @@ impl ReplicationOriginStore for MemoryStore {
         &self,
         request: DetachReplica,
     ) -> ReplicationResult<DetachReplicaReceipt> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -904,10 +898,7 @@ impl ReplicationStore for MemoryStore {
         &self,
         request: BeginOriginBootstrap,
     ) -> ReplicationResult<BeginOriginBootstrapReceipt> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -1100,10 +1091,7 @@ impl ReplicationStore for MemoryStore {
         &self,
         request: AcknowledgeOriginBootstrap,
     ) -> ReplicationResult<AcknowledgeOriginBootstrapReceipt> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -1228,10 +1216,7 @@ impl ReplicationStore for MemoryStore {
                 "replication cleanup limits must be nonzero".into(),
             ));
         }
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -1289,10 +1274,7 @@ impl ReplicationStore for MemoryStore {
 #[async_trait]
 impl ReplicaBatchDestinationStore for MemoryStore {
     async fn destination_epoch(&self) -> ReplicationResult<DestinationEpoch> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -1305,10 +1287,7 @@ impl ReplicaBatchDestinationStore for MemoryStore {
             self.options.replica_destination.storage.max_batch_records,
             self.options.replica_destination.storage.max_batch_bytes,
         )?;
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -1430,10 +1409,7 @@ impl ReplicaBatchDestinationStore for MemoryStore {
                 "replica page limits exceed configured store limits".into(),
             ));
         }
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -1498,10 +1474,7 @@ impl ReplicaBatchDestinationStore for MemoryStore {
         &self,
         request: AdvanceReplicaReceiptFloor,
     ) -> ReplicationResult<AdvanceReplicaReceiptFloorReceipt> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -1595,11 +1568,8 @@ impl ReplicaBatchDestinationStore for MemoryStore {
     }
 
     async fn close_replica_destination(&self) -> ReplicationResult<()> {
-        self.state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?
-            .closed = true;
-        Ok(())
+        self.close_handle()
+            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))
     }
 }
 
@@ -1617,10 +1587,7 @@ impl ReplicaDestinationStore for MemoryStore {
                 "bootstrap snapshot and tail must name one ordered origin stream".into(),
             ));
         }
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -1716,10 +1683,7 @@ impl ReplicaDestinationStore for MemoryStore {
                 "bootstrap chunk is empty or exceeds the configured chunk limit".into(),
             ));
         }
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -1791,10 +1755,7 @@ impl ReplicaDestinationStore for MemoryStore {
             self.options.replica_destination.storage.max_batch_records,
             self.options.replica_destination.storage.max_batch_bytes,
         )?;
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -1885,10 +1846,7 @@ impl ReplicaDestinationStore for MemoryStore {
                 "bootstrap verification limits must be nonzero".into(),
             ));
         }
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -2007,10 +1965,7 @@ impl ReplicaDestinationStore for MemoryStore {
         &self,
         request: PublishReplicaBootstrap,
     ) -> ReplicationResult<ReplicaBootstrapReceipt> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -2163,10 +2118,7 @@ impl ReplicaDestinationStore for MemoryStore {
         &self,
         stream: &OriginStream,
     ) -> ReplicationResult<Option<PublishedReplicaBootstrap>> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -2191,10 +2143,7 @@ impl ReplicaDestinationStore for MemoryStore {
                 "replica bootstrap read lifetime is outside configured bounds".into(),
             ));
         }
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -2291,10 +2240,7 @@ impl ReplicaDestinationStore for MemoryStore {
                 "bootstrap read limit is outside configured bounds".into(),
             ));
         }
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -2375,10 +2321,7 @@ impl ReplicaDestinationStore for MemoryStore {
         &self,
         lease: ReplicaReadLeaseId,
     ) -> ReplicationResult<ReplicaReadRelease> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -2399,10 +2342,7 @@ impl ReplicaDestinationStore for MemoryStore {
         &self,
         request: AbortReplicaBootstrap,
     ) -> ReplicationResult<AbortReplicaBootstrapReceipt> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -2446,10 +2386,7 @@ impl ReplicaDestinationStore for MemoryStore {
                 "replica cleanup limits must be nonzero".into(),
             ));
         }
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ReplicationError::CorruptStorage("memory store lock poisoned".into()))?;
+        let mut state = self.replication_lock()?;
         if state.closed {
             return Err(ReplicationError::Closed);
         }
@@ -3067,7 +3004,7 @@ mod tests {
             .unwrap();
         let origin_stream = stream(OriginId([8; 16]));
         {
-            let mut state = store.state.lock().unwrap();
+            let mut state = store.lock_any().unwrap();
             state
                 .replica_histories
                 .entry(origin_stream.clone())

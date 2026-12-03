@@ -52,12 +52,13 @@ pub(super) fn ensure_fence_extension(conn: &Connection) -> Result<()> {
          CREATE INDEX event_stream_catalog_revision ON event_stream_catalog(revision);
          CREATE INDEX event_stream_catalog_position ON event_stream_catalog(position);
          INSERT INTO event_stream_catalog(public_id,incarnation,active,position,revision,tail)
-           SELECT n.public_id,n.latest_incarnation,n.active_stream_key IS NOT NULL,
-                  ROW_NUMBER() OVER (ORDER BY n.active_stream_key IS NULL,n.active_stream_key,n.public_id),
-                  0,COALESCE(s.tail,{ZERO_TAIL})
-           FROM event_stream_names n LEFT JOIN event_streams s ON s.stream_key=n.active_stream_key;
+           SELECT public_id,latest_incarnation,active,n,n,tail FROM (
+             SELECT n.public_id,n.latest_incarnation,n.active_stream_key IS NOT NULL AS active,
+                    ROW_NUMBER() OVER (ORDER BY n.active_stream_key IS NULL,n.active_stream_key,n.public_id) AS n,
+                    COALESCE(s.tail,{ZERO_TAIL}) AS tail
+             FROM event_stream_names n LEFT JOIN event_streams s ON s.stream_key=n.active_stream_key);
          INSERT INTO event_store_fence(singleton,fence,revision,next_position)
-           VALUES(1,0,0,(SELECT count(*) FROM event_stream_catalog));
+           VALUES(1,0,(SELECT count(*) FROM event_stream_catalog),(SELECT count(*) FROM event_stream_catalog));
          CREATE TRIGGER event_stream_catalog_name_insert AFTER INSERT ON event_stream_names BEGIN
            UPDATE event_store_fence SET revision=revision+1,next_position=next_position+1;
            INSERT INTO event_stream_catalog(public_id,incarnation,active,position,revision,tail)
@@ -641,13 +642,6 @@ impl SqliteStore {
         self.submit(Command::Fence(command(tx)))?;
         recv(rx).await
     }
-
-    fn woken_fenced<T>(&self, result: Result<Fenced<T>>) -> Result<Fenced<T>> {
-        if matches!(result, Ok(Fenced::Applied(_))) {
-            self.woken(Ok(()))?;
-        }
-        result
-    }
 }
 
 #[async_trait]
@@ -669,8 +663,7 @@ impl FencedStore for SqliteStore {
             .iter()
             .map(|item| (item.stream.clone(), item.event.clone()))
             .collect();
-        let result = self.fence_call(|tx| FenceCommand::Append(items, tx)).await;
-        self.woken_fenced(result)
+        self.fence_call(|tx| FenceCommand::Append(items, tx)).await
     }
 
     async fn lifecycle_fenced(
@@ -688,14 +681,12 @@ impl FencedStore for SqliteStore {
     async fn import_stream(&self, import: &StreamImport) -> Result<Fenced<Bounds>> {
         import.validate(self.limits.record)?;
         let import = import.clone();
-        let result = self.fence_call(|tx| FenceCommand::Import(import, tx)).await;
-        self.woken_fenced(result)
+        self.fence_call(|tx| FenceCommand::Import(import, tx)).await
     }
 
     async fn remove_stream(&self, stream: &StreamKey) -> Result<Fenced<()>> {
         let stream = stream.clone();
-        let result = self.fence_call(|tx| FenceCommand::Remove(stream, tx)).await;
-        self.woken_fenced(result)
+        self.fence_call(|tx| FenceCommand::Remove(stream, tx)).await
     }
 }
 

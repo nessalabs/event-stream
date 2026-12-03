@@ -67,6 +67,11 @@ pub async fn run_fence_contract<H: FenceHarness>(harness: H) {
     catalog_lists_by_prefix_in_admission_order(&harness).await;
     change_feed_reports_each_name_once(&harness).await;
     runtime_reads_catalog_and_feed(&harness).await;
+    {
+        let store = open(&harness, 17).await.unwrap();
+        assert_feed_matches_catalog(&store).await;
+        let _ = store.close().await;
+    }
     if harness.concurrent() {
         deposed_handle_is_refused_inside_its_transaction(&harness).await;
         racing_writer_never_lands_after_replay(&harness).await;
@@ -719,4 +724,48 @@ async fn runtime_reads_catalog_and_feed<H: FenceHarness>(harness: &H) {
     assert_eq!(change.tail, 1);
     assert!(change.active);
     runtime.shutdown(Duration::from_secs(5)).await.unwrap();
+}
+
+/// Read from revision 0, the feed's active names are exactly the catalog,
+/// each at its current key and tail. Holds for a fresh store and for one
+/// whose feed was filled in by an upgrade.
+pub async fn assert_feed_matches_catalog<S: StreamCatalog + ChangeFeed>(store: &S) {
+    let mut catalog = Vec::new();
+    let mut after = 0;
+    loop {
+        let page = store.streams("", after, MAX_LISTING_PAGE).await.unwrap();
+        after = page
+            .streams
+            .last()
+            .map_or(after, |listing| listing.position);
+        catalog.extend(page.streams.into_iter().map(|listing| listing.stream));
+        if page.complete {
+            break;
+        }
+    }
+    let mut feed = Vec::new();
+    let mut revision = Revision(0);
+    loop {
+        let page = store
+            .changes_since(revision, MAX_LISTING_PAGE)
+            .await
+            .unwrap();
+        revision = page.through;
+        for change in page.changes {
+            feed.retain(|(key, _): &(StreamKey, u64)| key.id != change.stream.id);
+            if change.active {
+                feed.push((change.stream, change.tail));
+            }
+        }
+        if page.complete {
+            break;
+        }
+    }
+    let mut from_feed: Vec<_> = feed.iter().map(|(key, _)| key.clone()).collect();
+    from_feed.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
+    catalog.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
+    assert_eq!(from_feed, catalog, "feed from 0 lists the catalog");
+    for (key, tail) in feed {
+        assert_eq!(store.bounds(&key).await.unwrap().tail.offset, tail);
+    }
 }

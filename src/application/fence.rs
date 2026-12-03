@@ -115,7 +115,9 @@ impl StreamImport {
 }
 
 /// Fenced writes. Every method checks the fence inside the same transaction
-/// that stores its rows.
+/// that stores its rows. Every other write of a deposed handle (any port) is
+/// refused as well, and stores nothing. Reads on a deposed handle may still
+/// succeed or may return `Deposed`; a deposed leader should stop either way.
 #[async_trait]
 pub trait FencedStore: super::LifecycleStore {
     /// The epoch this handle was opened with. Open raised the fence to it.

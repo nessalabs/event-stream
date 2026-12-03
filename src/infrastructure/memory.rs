@@ -157,10 +157,54 @@ impl crate::application::DurableReplicationClock for ProcessDurableReplicationCl
 #[derive(Debug)]
 pub struct MemoryStore {
     pub(super) options: MemoryStoreOptions,
-    pub(super) state: Arc<Mutex<State>>,
+    state: Arc<Mutex<State>>,
     pub(super) epoch: FenceEpoch,
     pub(super) waker: Arc<ChangeWaker>,
     handle_closed: AtomicBool,
+}
+
+/// Why `MemoryStore::enter` refused. Each port maps it to its own error.
+pub(super) enum Refusal {
+    Closed,
+    Deposed(FenceEpoch),
+    Poisoned,
+}
+
+impl Refusal {
+    pub(super) fn into_error(self) -> Error {
+        match self {
+            Self::Closed => Error::Closed,
+            Self::Deposed(fence) => Error::Deposed { fence },
+            Self::Poisoned => Error::StoreCorrupt("memory store lock poisoned".into()),
+        }
+    }
+}
+
+/// The store's state while one operation holds it.
+pub(super) struct Entered<'a> {
+    state: std::sync::MutexGuard<'a, State>,
+    waker: &'a ChangeWaker,
+}
+
+impl std::ops::Deref for Entered<'_> {
+    type Target = State;
+    fn deref(&self) -> &State {
+        &self.state
+    }
+}
+
+impl std::ops::DerefMut for Entered<'_> {
+    fn deref_mut(&mut self) -> &mut State {
+        &mut self.state
+    }
+}
+
+impl Drop for Entered<'_> {
+    fn drop(&mut self) {
+        if std::mem::take(&mut self.state.feed.unannounced) {
+            self.waker.wake();
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -529,24 +573,50 @@ impl MemoryStore {
         Ok((lease, expires))
     }
 
-    /// Every operation enters here, so this is where a closed or deposed
-    /// handle stops. Holding the guard is the transaction: a fence raised by
-    /// another handle is seen by every operation that starts after it.
-    pub(super) fn lock(&self) -> Result<std::sync::MutexGuard<'_, State>> {
+    /// The only way into the store's state. A closed or deposed handle stops
+    /// here, so no port can write around the fence. Holding the guard is the
+    /// transaction: a fence raised by another handle is seen by every
+    /// operation that starts after it. When the guard drops after a change was
+    /// recorded, readers are woken.
+    pub(super) fn enter(&self) -> std::result::Result<Entered<'_>, Refusal> {
         if self.handle_closed.load(Ordering::Acquire) {
-            return Err(Error::Closed);
+            return Err(Refusal::Closed);
         }
-        let state = self.lock_any()?;
+        let state = self.enter_any()?;
         if state.fence > self.epoch {
-            return Err(Error::Deposed { fence: state.fence });
+            return Err(Refusal::Deposed(state.fence));
         }
         Ok(state)
     }
 
-    pub(super) fn lock_any(&self) -> Result<std::sync::MutexGuard<'_, State>> {
-        self.state
-            .lock()
-            .map_err(|_| Error::StoreCorrupt("memory store lock poisoned".into()))
+    /// Like `enter`, but also for a deposed handle: only open, close and
+    /// reading the fence use it.
+    pub(super) fn enter_any(&self) -> std::result::Result<Entered<'_>, Refusal> {
+        let state = self.state.lock().map_err(|_| Refusal::Poisoned)?;
+        Ok(Entered {
+            state,
+            waker: &self.waker,
+        })
+    }
+
+    /// Close this handle. The state itself closes with its last handle; a
+    /// `MemoryShare` still held keeps it open for the handles opened from it.
+    pub(super) fn close_handle(&self) -> Result<()> {
+        if self.handle_closed.swap(true, Ordering::AcqRel) {
+            return Ok(());
+        }
+        if Arc::strong_count(&self.state) == 1 {
+            self.lock_any()?.closed = true;
+        }
+        Ok(())
+    }
+
+    pub(super) fn lock(&self) -> Result<Entered<'_>> {
+        self.enter().map_err(Refusal::into_error)
+    }
+
+    pub(super) fn lock_any(&self) -> Result<Entered<'_>> {
+        self.enter_any().map_err(Refusal::into_error)
     }
 
     /// A handle for opening more handles on this same store.
@@ -863,7 +933,6 @@ impl EventStore for MemoryStore {
         state.admit(id);
         state.record_change(id);
         drop(state);
-        self.waker.wake();
         Ok(key)
     }
 
@@ -943,7 +1012,6 @@ impl EventStore for MemoryStore {
         );
         state.record_change(&stream.id);
         drop(state);
-        self.waker.wake();
         Ok(AppendReceipt {
             record,
             kind: AppendKind::Inserted,
@@ -1078,14 +1146,7 @@ impl EventStore for MemoryStore {
     }
 
     async fn close(&self) -> Result<()> {
-        if self.handle_closed.swap(true, Ordering::AcqRel) {
-            return Ok(());
-        }
-        // The store itself closes with its last handle.
-        if Arc::strong_count(&self.state) == 1 {
-            self.lock_any()?.closed = true;
-        }
-        Ok(())
+        self.close_handle()
     }
 }
 
@@ -1201,7 +1262,6 @@ impl LifecycleStore for MemoryStore {
             .operation_ids
             .insert(request.operation_id.as_str().into());
         drop(state);
-        self.waker.wake();
         Ok(receipt)
     }
 

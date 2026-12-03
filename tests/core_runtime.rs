@@ -1059,8 +1059,10 @@ impl EventStore for PausedIoStore {
     async fn close(&self) -> Result<()> {
         self.controls.maybe_pause(&self.controls.pause_close).await;
         let result = self.memory.close().await;
-        self.controls.close_entries.fetch_add(1, Ordering::SeqCst);
+        // Release ownership before counting the close: a test that waits for
+        // the count then reopens must find the store free.
         self.controls.owned.store(false, Ordering::SeqCst);
+        self.controls.close_entries.fetch_add(1, Ordering::SeqCst);
         result
     }
 }

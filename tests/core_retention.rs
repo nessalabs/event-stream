@@ -701,3 +701,49 @@ async fn lifecycle_cleanup_releases_retained_retry_capacity_in_bounded_turns() {
         .await
         .unwrap();
 }
+
+/// Every memory port enters through the fenced accessor: a deposed or closed
+/// handle cannot write through retention either, and the new leader's view
+/// does not move.
+#[tokio::test]
+async fn deposed_memory_handle_cannot_write_through_retention() {
+    let old = MemoryStore::open(MemoryStoreOptions {
+        fence: FenceEpoch(1),
+        ..MemoryStoreOptions::default()
+    })
+    .await
+    .unwrap();
+    let stream = old
+        .create_if_absent(&StreamId::new("deposed-retention").unwrap())
+        .await
+        .unwrap();
+    old.enable_retry_policy(EnableRetryPolicy {
+        operation_id: RetentionOperationId::new("enable-before-takeover").unwrap(),
+        stream: stream.clone(),
+    })
+    .await
+    .unwrap();
+    let new = MemoryStore::open(MemoryStoreOptions {
+        fence: FenceEpoch(2),
+        share: Some(old.share()),
+        ..MemoryStoreOptions::default()
+    })
+    .await
+    .unwrap();
+    let generated = || GeneratedEvent {
+        generation: RetryGeneration::FIRST,
+        event: event("late", b"late"),
+    };
+    assert!(matches!(
+        old.append_generated(&stream, generated()).await,
+        Err(RetentionError::Closed)
+    ));
+    old.close().await.unwrap();
+    assert!(matches!(
+        old.append_generated(&stream, generated()).await,
+        Err(RetentionError::Closed)
+    ));
+    assert_eq!(new.bounds(&stream).await.unwrap().tail.offset, 0);
+    // The new leader still writes.
+    new.append_generated(&stream, generated()).await.unwrap();
+}

@@ -28,9 +28,9 @@ diagramDetails:
 modelCheck:
   sourceRevision: "a1dc53fe988ac32fd7f1cdd3651e94546fbca5cd"
   checker: tlc-1.7.4
-  date: 2026-12-03T20:55:14.493Z
+  date: 2026-12-03T21:17:02.651Z
   config: tla/ChangeFeed.cfg
-  modelDigest: a8ec6252af5c6076de65b05ae7f564b3cdd22aee83d750b6b0a128038f04ad3c
+  modelDigest: 6810bbbf6c1ee29b1b352805ee1e12676f5c024e2fe5750704ea4ea88747cc67
   states: 83
   held:
     - NoSkippedChange
@@ -74,7 +74,9 @@ the Postgres adapter can run `pg_notify` with an empty payload in each write's
 transaction for that.
 
 ChangeFeed models two writers and one reader over three revisions, with lost
-wakes and aborted writes. It checks that no change at or below the cursor was
-skipped and that only committed changes are delivered. Two negative controls
-break it: taking a revision without holding the write lock, and moving the
-cursor to the newest allocated revision instead of the newest one read.
+wakes, aborted writes and pages of one change. A complete page moves the cursor
+to the store's committed revision read in the same snapshot. It checks that no
+change at or below the cursor was skipped and that only committed changes are
+delivered. Three negative controls break it: taking a revision without holding
+the write lock, moving a complete page's cursor to a revision that has not
+committed yet, and treating every page as complete.

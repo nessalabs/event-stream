@@ -284,7 +284,7 @@ fn invalid(message: &str) -> Error {
 pub struct SqliteStore {
     inner: Arc<Inner>,
     epoch: FenceEpoch,
-    waker: ChangeWaker,
+    waker: Arc<ChangeWaker>,
     capabilities: StoreCapabilities,
     pub(super) limits: Limits,
     #[cfg(feature = "snapshots")]
@@ -503,11 +503,13 @@ impl EventStore for SqliteStore {
         });
         let (ready_tx, ready_rx) = oneshot::channel();
         let epoch = options.fence;
+        let waker = Arc::new(ChangeWaker::default());
+        let worker_waker = waker.clone();
         #[cfg(feature = "snapshots")]
         let snapshot_config = options.snapshots.clone();
         thread::Builder::new()
             .name("event-stream-sqlite".into())
-            .spawn(move || worker(path, options, ownership, rx, shared, ready_tx))
+            .spawn(move || worker(path, options, ownership, rx, shared, ready_tx, worker_waker))
             .map_err(|e| Error::StoreWriteFailed(format!("start SQLite worker: {e}")))?;
         ready_rx
             .await
@@ -515,7 +517,7 @@ impl EventStore for SqliteStore {
         Ok(Self {
             inner,
             epoch,
-            waker: ChangeWaker::default(),
+            waker,
             limits,
             capabilities: StoreCapabilities {
                 persistence: PersistenceProfile::ProcessRestart,
@@ -535,7 +537,7 @@ impl EventStore for SqliteStore {
     async fn create_if_absent(&self, id: &StreamId) -> Result<StreamKey> {
         let (tx, rx) = oneshot::channel();
         self.submit(Command::Create(id.clone(), tx))?;
-        self.woken(recv(rx).await)
+        recv(rx).await
     }
     async fn find_stream(&self, id: &StreamId) -> Result<Option<StreamKey>> {
         let (tx, rx) = oneshot::channel();
@@ -548,7 +550,7 @@ impl EventStore for SqliteStore {
         }
         let (tx, rx) = oneshot::channel();
         self.submit(Command::Append(stream.clone(), event, tx))?;
-        self.woken(recv(rx).await)
+        recv(rx).await
     }
     async fn append_batch(&self, batch: &AppendBatch) -> Vec<Result<AppendReceipt>> {
         let count = batch.items().len();
@@ -564,11 +566,7 @@ impl EventStore for SqliteStore {
         if let Err(error) = self.submit(Command::AppendBatch(items, tx)) {
             return vec![Err(error); count];
         }
-        let results = recv_append_batch(rx, batch).await;
-        if results.iter().any(Result::is_ok) {
-            self.waker.wake();
-        }
-        results
+        recv_append_batch(rx, batch).await
     }
     async fn lookup_event(&self, stream: &StreamKey, id: &EventId) -> Result<Option<Arc<Record>>> {
         let (tx, rx) = oneshot::channel();
@@ -643,7 +641,7 @@ impl LifecycleStore for SqliteStore {
         request.receipt_charge().ok_or(Error::CapacityExceeded)?;
         let (tx, rx) = oneshot::channel();
         self.submit(Command::Lifecycle(request, tx))?;
-        self.woken(recv(rx).await)
+        recv(rx).await
     }
 
     async fn cleanup_retired(&self, limits: CleanupLimits) -> Result<CleanupProgress> {
@@ -694,13 +692,6 @@ impl SqliteStore {
             notified.await;
         }
     }
-    /// Wake change-feed readers after a write that may have changed a stream.
-    pub(super) fn woken<T>(&self, result: Result<T>) -> Result<T> {
-        if result.is_ok() {
-            self.waker.wake();
-        }
-        result
-    }
     pub(super) fn fence_epoch(&self) -> FenceEpoch {
         self.epoch
     }
@@ -726,6 +717,7 @@ fn worker(
     mut rx: mpsc::Receiver<Command>,
     shared: Arc<Shared>,
     ready: oneshot::Sender<Result<()>>,
+    waker: Arc<ChangeWaker>,
 ) {
     let conn = match open_connection(&path, &options) {
         Ok(c) => {
@@ -748,6 +740,10 @@ fn worker(
     let mut close_reply = None;
     let mut fatal = false;
     while let Some(command) = rx.blocking_recv() {
+        // Readers are woken here, for every command that changed a row, so no
+        // write path has to remember to wake them. A wake is only a hint, so
+        // one for a write that rolled back is harmless.
+        let changes_before = conn.as_ref().map(Connection::total_changes);
         match command {
             Command::Create(id, tx) => {
                 let _ = tx.send(create_stream(conn.as_mut().unwrap(), id));
@@ -877,6 +873,9 @@ fn worker(
                 close_reply = Some(tx);
                 break;
             }
+        }
+        if conn.as_ref().map(Connection::total_changes) != changes_before {
+            waker.wake();
         }
     }
     if fatal {
