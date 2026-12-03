@@ -177,8 +177,20 @@ impl Sql {
                 "SELECT \"offset\",schema_id,schema_version,payload FROM {s}.es_records WHERE lifetime=$1 AND event_id=$2"
             ),
             read: format!(
-                "SELECT \"offset\",event_id,schema_id,schema_version,payload FROM {s}.es_records
-                 WHERE lifetime=$1 AND \"offset\">$2 AND \"offset\"<=$3 ORDER BY \"offset\" LIMIT $4"
+                // Only a byte-bounded prefix of the page leaves the server: the
+                // running size (as `NewEvent::accounted_bytes` counts it) is
+                // worked out before any payload is sent. The first record always
+                // comes, so an oversized one is reported, not skipped.
+                "SELECT r.\"offset\",r.event_id,r.schema_id,r.schema_version,r.payload
+                 FROM (SELECT \"offset\",sum(octet_length(payload)+octet_length(event_id)
+                                            +octet_length(schema_id)+128)
+                              OVER (ORDER BY \"offset\") AS running
+                       FROM (SELECT \"offset\",payload,event_id,schema_id FROM {s}.es_records
+                             WHERE lifetime=$1 AND \"offset\">$2 AND \"offset\"<=$3
+                             ORDER BY \"offset\" LIMIT $4) limited) sized
+                 JOIN {s}.es_records r ON r.lifetime=$1 AND r.\"offset\"=sized.\"offset\"
+                 WHERE sized.running<=$5 OR sized.\"offset\"=$2+1
+                 ORDER BY r.\"offset\""
             ),
             set_name: format!(
                 "INSERT INTO {s}.es_names(public_id,incarnation,active_lifetime,removed,position,revision,tail)
@@ -1046,7 +1058,13 @@ impl EventStore for PostgresStore {
         let rows = client
             .query(
                 &self.sql.read,
-                &[&lifetime, &as_i64(after)?, &as_i64(through)?, &fetch],
+                &[
+                    &lifetime,
+                    &as_i64(after)?,
+                    &as_i64(through)?,
+                    &fetch,
+                    &i64::try_from(limits.max_bytes).unwrap_or(i64::MAX),
+                ],
             )
             .await
             .map_err(|e| sql_error("read records", e))?;

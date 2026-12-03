@@ -44,6 +44,8 @@ pub struct MemoryStoreOptions {
     pub max_history_records: usize,
     pub max_history_bytes: usize,
     pub max_streams: usize,
+    /// Covers every name the store has held, removed ones included: the
+    /// change feed keeps a removed name so followers learn it is gone.
     pub max_stream_metadata_bytes: usize,
     pub max_lifecycle_receipts: usize,
     pub max_lifecycle_receipt_bytes: usize,
@@ -908,11 +910,7 @@ impl EventStore for MemoryStore {
                 }),
             };
         }
-        let metadata_bytes = id
-            .as_str()
-            .len()
-            .checked_add(256)
-            .ok_or(Error::CapacityExceeded)?;
+        let metadata_bytes = state.name_charge(id);
         if state.streams.len() >= self.options.max_streams
             || state
                 .stream_metadata_bytes

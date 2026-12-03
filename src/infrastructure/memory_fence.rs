@@ -34,6 +34,19 @@ pub(super) struct Feed {
 }
 
 impl State {
+    /// What admitting this name adds to `stream_metadata_bytes`. A name is
+    /// charged once, the first time the store holds it, and keeps its charge
+    /// for as long as the change feed remembers it, which is for good. So a
+    /// name removed and created again costs nothing more, and distinct
+    /// removed names cannot pile up past the configured budget.
+    pub(super) fn name_charge(&self, id: &StreamId) -> usize {
+        if self.feed.latest.contains_key(id) {
+            0
+        } else {
+            id.as_str().len() + 256
+        }
+    }
+
     /// Give the name's new active lifetime the next admission position.
     pub(super) fn admit(&mut self, id: &StreamId) {
         self.unadmit(id);
@@ -345,7 +358,7 @@ impl FencedStore for MemoryStore {
                         current: Some(StreamAvailability::Unavailable(import.stream.clone())),
                     }));
                 }
-                let metadata_bytes = id.as_str().len() + 256;
+                let metadata_bytes = state.name_charge(id);
                 if state.streams.len() >= self.options.max_streams
                     || state
                         .stream_metadata_bytes
@@ -393,7 +406,7 @@ impl FencedStore for MemoryStore {
                     id.clone(),
                     StreamEntry::Active(StreamHistory::empty(import.stream.clone())),
                 );
-                state.stream_metadata_bytes += id.as_str().len() + 256;
+                state.stream_metadata_bytes += state.name_charge(id);
                 state.admit(id);
             } else if let Some(StreamEntry::Active(history)) = state.streams.get(id) {
                 if let Some(event) = import
@@ -468,9 +481,7 @@ impl FencedStore for MemoryStore {
                 state.retired_lifetimes += 1;
                 state.retired_metadata_bytes += retired_charge;
             }
-            state.stream_metadata_bytes = state
-                .stream_metadata_bytes
-                .saturating_sub(stream.id.as_str().len() + 256);
+            // The name's metadata charge stays: the feed keeps the name.
             state.unadmit(&stream.id);
             state.record_change_of(stream.clone(), false, 0);
             Ok(Fenced::Applied(()))
