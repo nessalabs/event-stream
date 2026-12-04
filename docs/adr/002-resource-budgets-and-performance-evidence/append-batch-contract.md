@@ -5,7 +5,8 @@ its own result. One conflict must not erase a successful peer. A batch does not
 promise atomic writes across streams.
 
 The typed boundary now exists in `application::append_batch`. `EventStore` has
-an ordered sequential fallback. SQLite now overrides this port with a grouped transaction. The runtime still
+an ordered sequential fallback. SQLite and Postgres override this port with a
+grouped transaction. The runtime still
 submits individual appends. Controlled throughput and memory comparisons remain
 required before enabling runtime collection.
 
@@ -34,6 +35,23 @@ store outcomes [inserted A, inserted B, dedup A, conflict, inserted C]
       |
       v
 validate count and identities -> resolve each original caller
+```
+
+Postgres runs the whole batch in one transaction under the fence. If every
+event is accepted, they commit together. If an event is refused for its own
+reason (a conflict, a stale incarnation, a size limit), Postgres rolls the
+transaction back and appends the events one by one, so each keeps its own
+result. Any other failure fails every event, and nothing from the batch is
+stored. A lost commit acknowledgement reports `CommitUnknown` for every event.
+
+Why it matters: a caller that writes "part one" and "done" as one batch, and
+then dies, leaves either both or neither. It never leaves "part one" alone for
+a later writer to find.
+
+```text
+example: batch [unit, complete] on one stream
+  commit ok            -> stream tail 2, one revision
+  crash before commit  -> stream tail 0
 ```
 
 The fallback calls `append_atomic` in order and preserves every result in its
