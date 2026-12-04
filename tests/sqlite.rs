@@ -2715,6 +2715,9 @@ async fn dropped_close_future_still_closes_after_a_full_queue_drains() {
         match store.bounds(&stream).await {
             Err(Error::Closed) => break,
             Err(Error::Overloaded) => tokio::task::yield_now().await,
+            // Close and this read both wait for a queue slot; the read can win
+            // it before close has started. Keep reading until close has.
+            Ok(_) => tokio::task::yield_now().await,
             result => panic!("unexpected state while starting close: {result:?}"),
         }
     }

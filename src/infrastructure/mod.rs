@@ -1,5 +1,6 @@
 //! Storage and operating-system adapters.
 pub mod memory;
+mod memory_fence;
 pub use memory::*;
 #[cfg(feature = "replication")]
 mod memory_replication;
@@ -7,8 +8,14 @@ mod memory_replication;
 mod memory_retention;
 #[cfg(feature = "source-journal")]
 mod memory_source_journal;
+#[cfg(feature = "postgres")]
+mod postgres;
+#[cfg(feature = "postgres")]
+pub use postgres::*;
 #[cfg(feature = "sqlite")]
 mod sqlite;
+#[cfg(feature = "sqlite")]
+mod sqlite_fence;
 #[cfg(feature = "sqlite")]
 pub use sqlite::*;
 #[cfg(all(feature = "sqlite", feature = "replication"))]

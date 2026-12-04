@@ -23,6 +23,9 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot, Notify};
 
+use super::sqlite_fence::FenceCommand;
+use crate::application::ChangeWaker;
+
 #[cfg(feature = "replication")]
 use super::sqlite_replication::{ReplicationCommand, SqliteReplicationState};
 #[cfg(feature = "retention")]
@@ -138,6 +141,9 @@ pub struct SqliteOptions {
     /// Deterministic one-shot failure hook for adapter boundary tests.
     #[doc(hidden)]
     pub failure_injection: Option<SqliteFailureInjection>,
+    /// The epoch this handle writes under. Open raises the fence to it and
+    /// refuses an epoch below the stored fence.
+    pub fence: FenceEpoch,
 }
 
 #[doc(hidden)]
@@ -202,6 +208,7 @@ impl SqliteOptions {
             #[cfg(feature = "replication")]
             replication_clock: Arc::new(super::ProcessDurableReplicationClock),
             failure_injection: None,
+            fence: FenceEpoch::UNFENCED,
         }
     }
     fn validate(&self) -> Result<()> {
@@ -276,6 +283,8 @@ fn invalid(message: &str) -> Error {
 /// termination. It does not claim survival across device power loss.
 pub struct SqliteStore {
     inner: Arc<Inner>,
+    epoch: FenceEpoch,
+    waker: Arc<ChangeWaker>,
     capabilities: StoreCapabilities,
     pub(super) limits: Limits,
     #[cfg(feature = "snapshots")]
@@ -327,6 +336,7 @@ pub(super) enum Command {
     Journal(JournalCommand),
     #[cfg(feature = "replication")]
     Replication(Box<ReplicationCommand>),
+    Fence(FenceCommand),
     Close(oneshot::Sender<Result<()>>),
 }
 
@@ -492,17 +502,22 @@ impl EventStore for SqliteStore {
             shared: shared.clone(),
         });
         let (ready_tx, ready_rx) = oneshot::channel();
+        let epoch = options.fence;
+        let waker = Arc::new(ChangeWaker::default());
+        let worker_waker = waker.clone();
         #[cfg(feature = "snapshots")]
         let snapshot_config = options.snapshots.clone();
         thread::Builder::new()
             .name("event-stream-sqlite".into())
-            .spawn(move || worker(path, options, ownership, rx, shared, ready_tx))
+            .spawn(move || worker(path, options, ownership, rx, shared, ready_tx, worker_waker))
             .map_err(|e| Error::StoreWriteFailed(format!("start SQLite worker: {e}")))?;
         ready_rx
             .await
             .map_err(|_| Error::StoreWriteFailed("SQLite worker stopped during open".into()))??;
         Ok(Self {
             inner,
+            epoch,
+            waker,
             limits,
             capabilities: StoreCapabilities {
                 persistence: PersistenceProfile::ProcessRestart,
@@ -677,6 +692,12 @@ impl SqliteStore {
             notified.await;
         }
     }
+    pub(super) fn fence_epoch(&self) -> FenceEpoch {
+        self.epoch
+    }
+    pub(super) fn change_wake(&self) -> crate::application::ChangeWake {
+        self.waker.subscribe()
+    }
     fn closed_result(&self) -> Result<()> {
         match self.inner.shared.state.load(Ordering::Acquire) {
             CLOSED => Ok(()),
@@ -696,6 +717,7 @@ fn worker(
     mut rx: mpsc::Receiver<Command>,
     shared: Arc<Shared>,
     ready: oneshot::Sender<Result<()>>,
+    waker: Arc<ChangeWaker>,
 ) {
     let conn = match open_connection(&path, &options) {
         Ok(c) => {
@@ -718,6 +740,10 @@ fn worker(
     let mut close_reply = None;
     let mut fatal = false;
     while let Some(command) = rx.blocking_recv() {
+        // Readers are woken here, for every command that changed a row, so no
+        // write path has to remember to wake them. A wake is only a hint, so
+        // one for a write that rolled back is harmless.
+        let changes_before = conn.as_ref().map(Connection::total_changes);
         match command {
             Command::Create(id, tx) => {
                 let _ = tx.send(create_stream(conn.as_mut().unwrap(), id));
@@ -832,10 +858,24 @@ fn worker(
                     &mut failure_injection,
                 );
             }
+            Command::Fence(command) => {
+                if super::sqlite_fence::handle_fence_command(
+                    conn.as_mut().unwrap(),
+                    command,
+                    &options,
+                    &mut failure_injection,
+                ) {
+                    fatal = true;
+                    break;
+                }
+            }
             Command::Close(tx) => {
                 close_reply = Some(tx);
                 break;
             }
+        }
+        if conn.as_ref().map(Connection::total_changes) != changes_before {
+            waker.wake();
         }
     }
     if fatal {
@@ -902,6 +942,7 @@ fn fail(command: Command) {
         Command::Replication(command) => {
             super::sqlite_replication::fail_replication_command(*command)
         }
+        Command::Fence(command) => super::sqlite_fence::fail_fence_command(command, e()),
         Command::Close(tx) => {
             let _ = tx.send(Err(e()));
         }
@@ -937,6 +978,7 @@ fn open_connection(path: &Path, options: &SqliteOptions) -> Result<Connection> {
     conn.pragma_update(None, "temp_store", "MEMORY")
         .map_err(|e| write_error("set temp store", e))?;
     initialize_schema(&conn, existing_version, options.failure_injection)?;
+    super::sqlite_fence::ensure_fence_extension(&conn)?;
     validate_lifecycle_counters(&conn)?;
     #[cfg(feature = "snapshots")]
     super::sqlite_snapshot::initialize_snapshot_schema(&conn)?;
@@ -953,6 +995,8 @@ fn open_connection(path: &Path, options: &SqliteOptions) -> Result<Connection> {
     #[cfg(not(feature = "replication"))]
     reject_replication_schema(&conn)?;
     verify_configuration(&conn, options)?;
+    let mut conn = conn;
+    super::sqlite_fence::raise_fence(&mut conn, options.fence)?;
     Ok(conn)
 }
 
@@ -1406,7 +1450,10 @@ fn find_stream(conn: &Connection, id: &StreamId) -> Result<Option<StreamKey>> {
     Ok(Some(key))
 }
 
-fn name_row(conn: &Connection, id: &StreamId) -> Result<Option<(IncarnationId, Option<i64>)>> {
+pub(super) fn name_row(
+    conn: &Connection,
+    id: &StreamId,
+) -> Result<Option<(IncarnationId, Option<i64>)>> {
     let row = conn
         .query_row(
             "SELECT CASE WHEN typeof(latest_incarnation)='blob' AND length(latest_incarnation)=16 THEN latest_incarnation END,
@@ -2025,7 +2072,7 @@ fn cleanup_retired(
 // Stage one event using the caller's transaction. Never commit or roll back here.
 // An error may follow writes (including replication metadata); the owner must
 // explicitly roll back before continuing or publishing any receipt.
-fn stage_append(
+pub(super) fn stage_append(
     conn: &rusqlite::Transaction<'_>,
     stream: &StreamKey,
     event: NewEvent,
@@ -2352,11 +2399,7 @@ fn abort_batch(
 }
 
 fn batch_failure(count: usize, error: Error, fatal: bool) -> (Vec<Result<AppendReceipt>>, bool) {
-    let fatal = fatal
-        || matches!(
-            error,
-            Error::StoreCorrupt(_) | Error::OwnershipLost | Error::RuntimeFaulted(_)
-        );
+    let fatal = fatal || error.ends_runtime();
     let error = if fatal {
         error
     } else {
@@ -2398,7 +2441,7 @@ fn injected_rollback<T>(tx: rusqlite::Transaction<'_>, position: &str) -> Result
         "injected failure {position}"
     )))
 }
-fn rollback_error<T>(tx: rusqlite::Transaction<'_>, original: Error) -> Result<T> {
+pub(super) fn rollback_error<T>(tx: rusqlite::Transaction<'_>, original: Error) -> Result<T> {
     // SQLITE_FULL and some I/O failures can make SQLite roll back before the
     // statement returns. Autocommit then proves that no transaction remains.
     if tx.is_autocommit() {
@@ -2411,7 +2454,7 @@ fn rollback_error<T>(tx: rusqlite::Transaction<'_>, original: Error) -> Result<T
         ))),
     }
 }
-fn lookup(
+pub(super) fn lookup(
     conn: &Connection,
     stream: &StreamKey,
     id: &EventId,
@@ -2667,15 +2710,15 @@ pub(super) fn decode_offset(v: &[u8]) -> Result<u64> {
         Error::StoreCorrupt("offset is not eight bytes".into())
     })?))
 }
-fn decode_incarnation(v: &[u8]) -> Result<IncarnationId> {
+pub(super) fn decode_incarnation(v: &[u8]) -> Result<IncarnationId> {
     Ok(IncarnationId(v.try_into().map_err(|_| {
         Error::StoreCorrupt("incarnation is not 16 bytes".into())
     })?))
 }
-fn corrupt(action: &str, e: rusqlite::Error) -> Error {
+pub(super) fn corrupt(action: &str, e: rusqlite::Error) -> Error {
     Error::StoreCorrupt(format!("{action}: {e}"))
 }
-fn write_error(action: &str, e: rusqlite::Error) -> Error {
+pub(super) fn write_error(action: &str, e: rusqlite::Error) -> Error {
     if let rusqlite::Error::SqliteFailure(code, _) = &e {
         if matches!(
             code.code,

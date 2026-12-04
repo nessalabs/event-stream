@@ -1,5 +1,5 @@
 mod common;
-use event_stream::infrastructure::{MemoryStore, MemoryStoreOptions};
+use event_stream::infrastructure::{MemoryShare, MemoryStore, MemoryStoreOptions};
 use event_stream::*;
 
 #[cfg(feature = "snapshots")]
@@ -863,4 +863,60 @@ async fn generated_lifecycle_sequence_matches_the_name_state_model() {
             )),
         }
     }
+}
+
+struct MemoryFence(MemoryShare);
+
+impl common::fence::FenceHarness for MemoryFence {
+    type Store = MemoryStore;
+    fn options(&self, epoch: FenceEpoch) -> MemoryStoreOptions {
+        MemoryStoreOptions {
+            fence: epoch,
+            share: Some(self.0.clone()),
+            ..MemoryStoreOptions::default()
+        }
+    }
+    fn concurrent(&self) -> bool {
+        true
+    }
+}
+
+#[tokio::test]
+async fn memory_store_passes_fence_contract() {
+    let anchor = MemoryStore::open(MemoryStoreOptions::default())
+        .await
+        .unwrap();
+    common::fence::run_fence_contract(MemoryFence(anchor.share())).await;
+    drop(anchor);
+}
+
+/// The change feed keeps every removed name, so names stay charged: distinct
+/// removed names run into the metadata budget, while removing and creating
+/// one name again costs nothing more.
+#[tokio::test]
+async fn removed_names_stay_charged_while_the_feed_keeps_them() {
+    let store = MemoryStore::open(MemoryStoreOptions {
+        max_stream_metadata_bytes: 3 * (256 + 8),
+        ..MemoryStoreOptions::default()
+    })
+    .await
+    .unwrap();
+    let cycle = |name: String| {
+        let store = &store;
+        async move {
+            let key = store
+                .create_if_absent(&StreamId::new(name).unwrap())
+                .await?;
+            store.remove_stream(&key).await.map(|_| ())
+        }
+    };
+    for _ in 0..10 {
+        cycle("same-001".into()).await.unwrap();
+    }
+    cycle("name-002".into()).await.unwrap();
+    cycle("name-003".into()).await.unwrap();
+    assert!(matches!(
+        cycle("name-004".into()).await,
+        Err(Error::CapacityExceeded)
+    ));
 }

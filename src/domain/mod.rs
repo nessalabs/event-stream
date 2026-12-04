@@ -1,5 +1,6 @@
 //! Stream identities, immutable events, and ordering value objects. No I/O or executor dependencies.
 mod cursor_codec;
+mod fence;
 mod lifecycle;
 mod model;
 #[cfg(feature = "replication")]
@@ -12,6 +13,7 @@ mod snapshot;
 #[cfg(feature = "source-journal")]
 mod source_journal;
 pub use cursor_codec::*;
+pub use fence::*;
 pub use lifecycle::*;
 pub use model::*;
 #[cfg(feature = "replication")]

@@ -3,6 +3,8 @@
 use event_stream::*;
 use std::sync::Arc;
 
+pub mod fence;
+
 pub fn event(id: &str, payload: &[u8]) -> NewEvent {
     NewEvent {
         id: EventId::new(id).unwrap(),

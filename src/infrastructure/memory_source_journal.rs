@@ -30,10 +30,14 @@ pub(super) enum MemoryJournalReceipt {
 }
 
 impl MemoryStore {
-    fn journal_lock(&self) -> JournalResult<std::sync::MutexGuard<'_, State>> {
-        self.state
-            .lock()
-            .map_err(|_| JournalError::CorruptStorage("memory store lock poisoned".into()))
+    /// A deposed handle is closed to the journal: the port has no deposed outcome.
+    fn journal_lock(&self) -> JournalResult<super::memory::Entered<'_>> {
+        self.enter().map_err(|refusal| match refusal {
+            super::memory::Refusal::Poisoned => {
+                JournalError::CorruptStorage("memory store lock poisoned".into())
+            }
+            _ => JournalError::Closed,
+        })
     }
 
     fn journal_source<'a>(
@@ -976,7 +980,7 @@ mod tests {
             .await
             .unwrap();
         {
-            let mut state = store.state.lock().unwrap();
+            let mut state = store.lock_any().unwrap();
             let StreamEntry::Active(history) = state.streams.get_mut(&output.id).unwrap() else {
                 unreachable!()
             };
@@ -988,7 +992,7 @@ mod tests {
             store.append_captured(&output, request).await,
             Err(JournalError::CorruptStorage(_))
         ));
-        let state = store.state.lock().unwrap();
+        let state = store.lock_any().unwrap();
         let StreamEntry::Active(history) = state.streams.get(&output.id).unwrap() else {
             unreachable!()
         };

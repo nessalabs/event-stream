@@ -43,6 +43,30 @@ jobs:
         run: |
           cargo +${{ matrix.rust }} run --locked --features sqlite --example local_recovery -- "$RUNNER_TEMP/event-stream-local-recovery"
           cargo +${{ matrix.rust }} run --locked --features sqlite,replication --example replicated_recovery -- "$RUNNER_TEMP/event-stream-replicated-recovery"
+  es-contract-suite:
+    # The fence, catalog and change-feed contract on memory, SQLite and a
+    # real Postgres, including two runtimes on one store with a deposed writer.
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: es_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      EVENT_STREAM_POSTGRES_URL: host=localhost port=5432 user=postgres password=postgres dbname=es_test
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - name: Fence contract on memory, SQLite and Postgres
+        run: cargo +stable test --locked --features sqlite,postgres --test core_memory --test sqlite_fence --test postgres_fence
   style:
     timeout-minutes: 15
     runs-on: ubuntu-latest

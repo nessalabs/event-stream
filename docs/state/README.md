@@ -7,7 +7,7 @@ summary: "Find the owner for append, replay, recovery, cleanup and evidence."
 parent: null
 sources: ["src/lib.rs", "src/application/ports.rs", "Cargo.toml", "docs/operations.md"]
 sourceRevision: "e16580f3d3602a1ff9966e89d4915be4e752aea0"
-diagramLinks: {"Append": "append", "Replay": "replay", "Store": "storage", "Lifecycle": "lifecycle", "Snapshot": "snapshots", "Retention": "retention", "Journal": "journal", "Replica": "replication", "Restore": "restore", "Shutdown": "shutdown", "Console": "console"}
+diagramLinks: {"Append": "append", "Replay": "replay", "Store": "storage", "Lifecycle": "lifecycle", "Snapshot": "snapshots", "Retention": "retention", "Journal": "journal", "Replica": "replication", "Restore": "restore", "Shutdown": "shutdown", "Console": "console", "Fence": "fence", "Feed": "change-feed"}
 ---
 
 # Keep a history that callers can resume
@@ -22,7 +22,7 @@ result means or make the application's external side effects exactly once.
 flowchart TD
     App[Application] --> Append[Append and retry]
     App --> Replay[Read and subscribe]
-    Append --> Store[Choose memory or SQLite]
+    Append --> Store[Choose memory, SQLite or Postgres]
     Store --> Lifecycle[Reset or delete a stream]
     Store --> Snapshot[Publish and recover a snapshot]
     Snapshot --> Retention[Advance retention and retry limits]
@@ -31,6 +31,8 @@ flowchart TD
     Store --> Restore[Restore a closed backup]
     App --> Shutdown[Drain owned work]
     App --> Console[Inspect scenario evidence]
+    Store --> Fence[Hand a store to a new leader]
+    Store --> Feed[Follow changes across processes]
 ```
 
 Start with [append](append.md) for lost replies, [replay](replay.md) for cursor

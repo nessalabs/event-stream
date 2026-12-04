@@ -36,9 +36,15 @@ adapters, not mandatory dependencies.
 
 The runtime owns ordering policy; the store must enforce atomic append,
 idempotency lookup, and cursor allocation in one commit. Multiple producers
-share one runtime; v1 requires exclusive runtime ownership of a store. The store
-adapter must acquire that ownership or reject opening it. No multi-process
-writers, distributed consensus, consumer groups, or network server in v1.
+share one runtime. A store has one writer per fence epoch (amended
+2026-12-03): a leader opens the store with the epoch its lease gave it, open
+raises the store's fence to that epoch before any read, and every write checks
+the fence inside its own transaction. A handle whose epoch is below the fence
+is deposed and stores nothing. An adapter that cannot let several processes
+open the store (SQLite's file lock) still enforces exclusive ownership, which
+is the one-epoch case. The library does not run the lease; the deployment
+does. No distributed consensus, consumer groups, or network server in the
+library. See [the fence state page](../../state/fence.md).
 
 Provide an in-memory adapter for tests and ephemeral consumers, and a separately
 selectable local durable adapter. Plan `SqliteStore`, backed by

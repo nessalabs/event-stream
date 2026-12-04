@@ -119,7 +119,7 @@ These rules must hold during normal operation, overload, and failure. An incarna
 5. An uninterrupted successful subscription yields each record after its starting cursor once, in order. It stops on cancellation or an ending error.
 6. Reconnect starts strictly after the supplied cursor. Application processing can repeat unless the consumer saves its applied position correctly.
 7. Put a configured limit on every queue, page, frame, and collection of active resources. Never remove history silently. Retention must be an explicit policy with visible replay bounds. V1 has no retention policy, so history grows until capacity is exhausted.
-8. Allow one runtime to own each open store. Cloned producer handles share that runtime and its ownership lock.
+8. Allow one writer per fence epoch for each store. Cloned producer handles share that runtime and its epoch; a handle below the fence stores nothing.
 9. Report corruption, missing history, and uncertain commits explicitly. Never invent a successful append or publish uncommitted data as a fallback.
 10. Replay the original payload bytes and schema identifiers unchanged. A newer decoder must not reinterpret stored records during core replay.
 
@@ -428,13 +428,13 @@ Keep lookup, offset increment, and insertion in the same transaction. Separate t
 
 ### Ownership
 
-Only one runtime may open a store at a time. Reject a second runtime even within the same process.
+Only one runtime may write a store at a time. A local store rejects a second runtime even within the same process; a shared store lets a newer epoch depose the older one.
 
 A durable adapter must enforce this across processes on its supported filesystem. A database lock that serializes individual writes is not enough to reserve the store for one runtime. Do not claim support for network filesystems whose locking behavior has not been validated.
 
-An old owner must stop writing before a replacement can take over. This remains true if failover is added. **V1 scope:** use a local lock held for the open store's whole lifetime. Multiple active writers and automatic failover remain open exploration.
+An old owner must stop writing before a replacement can take over. A local store (SQLite) uses a lock held for the open store's whole lifetime.
 
-If an adapter uses expiring leases instead, each write must verify that its owner still has authority. This is fencing: rejecting writes from an old owner even if its process is still alive. A timer alone cannot provide it. Custom remote stores must follow the same single-owner rule.
+A shared store (Postgres) uses a fence instead (amended 2026-12-03). The deployment's lease hands each leader an increasing epoch. Opening the store raises its one fence to that epoch before the handle reads anything, and every write checks the fence inside its own transaction. A write from an old owner is refused even if its process is still alive. A timer alone cannot provide this, and neither can a check made before the transaction. Custom remote stores must follow the same rule: one writer per fence epoch. See the [fence state page](../../state/fence.md).
 
 ### Durability declaration
 

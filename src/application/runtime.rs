@@ -1,3 +1,4 @@
+use super::fence::{ChangeFeed, ChangePage, ChangeWake, StreamCatalog, StreamPage};
 use super::{
     Error, EventReader, EventRuntime, EventSink, EventStore, EventSubscription, LifecycleStore,
     PersistenceProfile, Result, RuntimeConfig, ShutdownReport, StartPosition, StoreCapabilities,
@@ -2666,18 +2667,11 @@ impl<S: LifecycleStore> Runtime<S> {
                 Err(_) => {
                     state.unresolved_lifecycle.remove(&request.expected.id);
                     release_maintenance_reservation(&mut state, bytes);
-                    if let Err(
-                        error @ (Error::OwnershipLost
-                        | Error::StoreCorrupt(_)
-                        | Error::RuntimeFaulted(_)),
-                    ) = &result
+                    if let Some(error) = result.as_ref().err().filter(|error| error.ends_runtime())
                     {
                         state.lifecycle = RuntimeLifecycle::Faulted;
                         state.fault = Some(error.to_string());
-                        end_all_subscriptions(
-                            &mut state,
-                            Error::RuntimeFaulted("store can no longer continue safely".into()),
-                        );
+                        end_all_subscriptions(&mut state, store_stopped(error));
                     }
                 }
             }
@@ -2731,16 +2725,10 @@ impl<S: LifecycleStore> Runtime<S> {
             state.maintenance_reserved = state.maintenance_reserved.saturating_sub(1);
             state.maintenance_active = state.maintenance_active.saturating_sub(1);
             state.cleanup_active = state.cleanup_active.saturating_sub(1);
-            if let Err(
-                error @ (Error::OwnershipLost | Error::StoreCorrupt(_) | Error::RuntimeFaulted(_)),
-            ) = &result
-            {
+            if let Some(error) = result.as_ref().err().filter(|error| error.ends_runtime()) {
                 state.lifecycle = RuntimeLifecycle::Faulted;
                 state.fault = Some(error.to_string());
-                end_all_subscriptions(
-                    &mut state,
-                    Error::RuntimeFaulted("store can no longer continue safely".into()),
-                );
+                end_all_subscriptions(&mut state, store_stopped(error));
             }
             drop(state);
             inner.changed.notify_waiters();
@@ -3267,6 +3255,35 @@ impl<S: EventStore> Drop for RuntimeSubscription<S> {
     }
 }
 
+impl<S: StreamCatalog> Runtime<S> {
+    /// The store's catalog, read under the runtime's read admission.
+    pub async fn streams(&self, prefix: &str, after: u64, limit: usize) -> Result<StreamPage> {
+        let store = self.inner.store.clone();
+        let prefix = prefix.to_owned();
+        tracked_read(self.inner.clone(), 0, async move {
+            store.streams(&prefix, after, limit).await
+        })
+        .await
+        .map(|(page, _)| page)
+    }
+}
+
+impl<S: ChangeFeed> Runtime<S> {
+    /// The store's change feed, read under the runtime's read admission.
+    pub async fn changes_since(&self, after: Revision, limit: usize) -> Result<ChangePage> {
+        let store = self.inner.store.clone();
+        tracked_read(self.inner.clone(), 0, async move {
+            store.changes_since(after, limit).await
+        })
+        .await
+        .map(|(page, _)| page)
+    }
+
+    pub fn change_wake(&self) -> ChangeWake {
+        self.inner.store.wake()
+    }
+}
+
 async fn tracked_read<S, T, F>(
     inner: Arc<Inner<S>>,
     page_bytes: usize,
@@ -3353,19 +3370,13 @@ where
         drop(read_permit);
         let mut state = completion_inner.state.lock().await;
         state.active_io = state.active_io.saturating_sub(1);
-        if let Err(
-            error @ (Error::OwnershipLost | Error::StoreCorrupt(_) | Error::RuntimeFaulted(_)),
-        ) = &result
-        {
+        if let Some(error) = result.as_ref().err().filter(|error| error.ends_runtime()) {
             let detail = error.to_string();
             state.fault.get_or_insert(detail);
             if state.lifecycle == RuntimeLifecycle::Ready {
                 state.lifecycle = RuntimeLifecycle::Faulted;
             }
-            end_all_subscriptions(
-                &mut state,
-                Error::RuntimeFaulted("store can no longer continue safely".into()),
-            );
+            end_all_subscriptions(&mut state, store_stopped(error));
         }
         drop(state);
         completion_inner.changed.notify_waiters();
@@ -3514,22 +3525,20 @@ async fn worker<S: EventStore>(inner: Arc<Inner<S>>) {
                         Error::RuntimeFaulted("an uncertain commit could not be resolved".into()),
                     );
                 }
-                if matches!(
-                    final_result,
-                    Err(Error::OwnershipLost | Error::StoreCorrupt(_) | Error::RuntimeFaulted(_))
-                ) {
+                if let Some(error) = final_result
+                    .as_ref()
+                    .err()
+                    .filter(|error| error.ends_runtime())
+                {
                     state.lifecycle = RuntimeLifecycle::Faulted;
-                    state.fault = Some(final_result.as_ref().unwrap_err().to_string());
+                    state.fault = Some(error.to_string());
                     sample(
                         &mut state,
                         &inner.config,
                         DiagnosticKind::RuntimeFaulted,
                         "store fault",
                     );
-                    end_all_subscriptions(
-                        &mut state,
-                        Error::RuntimeFaulted("store can no longer continue safely".into()),
-                    );
+                    end_all_subscriptions(&mut state, store_stopped(error));
                 }
                 match &final_result {
                     Ok(r) if r.kind == AppendKind::Inserted => {
@@ -3912,6 +3921,15 @@ fn end_coordinator_subscriptions(state: &mut State, coordinator: &Coordinator, e
         .checked_sub(ended)
         .expect("global subscription count must include coordinator memberships");
     cleanup_coordinator(state, &coordinator.key);
+}
+
+/// What subscribers hear when the store stops the runtime. A deposed runtime
+/// says so, so a reader knows another leader now owns the history.
+fn store_stopped(error: &Error) -> Error {
+    match error {
+        Error::Deposed { .. } => error.clone(),
+        _ => Error::RuntimeFaulted("store can no longer continue safely".into()),
+    }
 }
 
 fn end_all_subscriptions(state: &mut State, error: Error) {

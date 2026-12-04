@@ -146,3 +146,14 @@ async fn accepted_replication_drive_finishes_after_its_caller_is_cancelled() {
     }
     panic!("owned replication drive did not finish after caller cancellation");
 }
+
+#[tokio::test]
+async fn memory_fenced_batch_counts_replica_backlog() {
+    let origin = MemoryStore::open(MemoryStoreOptions::default())
+        .await
+        .unwrap();
+    let destination = MemoryStore::open(MemoryStoreOptions::default())
+        .await
+        .unwrap();
+    common::fence::fenced_batch_counts_replica_backlog(&origin, &destination).await;
+}

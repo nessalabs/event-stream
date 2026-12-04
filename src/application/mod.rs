@@ -1,6 +1,7 @@
 //! Use cases and ports. Infrastructure implements these contracts.
 pub mod append_batch;
 pub mod config;
+pub mod fence;
 pub mod ports;
 #[cfg(feature = "replication")]
 pub mod replication;
@@ -15,6 +16,7 @@ pub mod source_journal;
 pub mod types;
 pub use append_batch::*;
 pub use config::*;
+pub use fence::*;
 pub use ports::*;
 #[cfg(feature = "replication")]
 pub use replication::*;

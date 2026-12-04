@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at_utc": "2026-11-03T09:25:19.189120+00:00",
+  "generated_at_utc": "2026-12-03T20:56:59Z",
   "rounds": [
     {
       "number": 1,
@@ -7878,6 +7878,13 @@
       "build_id": null,
       "experiments": [],
       "summary": "Source-grounded Nessa Docs atlas at e16580f3d3602a1ff9966e89d4915be4e752aea0. Local all-feature/all-target library tests pass 358 cases and separate verification tests pass 19; no production changes or fresh performance measurements. Seven bounded models and 15 semantic negative controls passed; independent reader/source/model review closed and atlas browser checks passed 14 pages and 10 diagrams. Native console interaction, deployment qualification and power loss remain unverified by this round."
+    },
+    {
+      "number": 121,
+      "status": "not_measured",
+      "build_id": null,
+      "experiments": [],
+      "summary": "Store fence, stream catalog and change feed for shared stores (enterprise piece 2, P2-1). New FencedStore, StreamCatalog and ChangeFeed ports with memory, SQLite and Postgres (feature postgres) adapters. All-feature/all-target tests pass 364 cases locally with a Postgres 16 database; the fence contract (including two runtimes on one store with a deposed writer) passes on memory, SQLite and Postgres. Two new models (StoreFence 215 states, ChangeFeed 83 states) pass, and all 20 semantic negative controls break their rule. No fresh performance measurements in this repository."
     }
   ]
 }
