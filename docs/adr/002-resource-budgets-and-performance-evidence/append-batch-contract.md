@@ -48,10 +48,18 @@ Why it matters: a caller that writes "part one" and "done" as one batch, and
 then dies, leaves either both or neither. It never leaves "part one" alone for
 a later writer to find.
 
+This holds only while the grouped transaction is used. Once an event is
+refused for its own reason, the batch falls back to one transaction per
+event, and a crash during that fallback can leave an earlier event without a
+later one, as the sequential fallback always could.
+
 ```text
 example: batch [unit, complete] on one stream
-  commit ok            -> stream tail 2, one revision
-  crash before commit  -> stream tail 0
+  commit ok                         -> stream tail 2, one revision
+  crash before commit               -> stream tail 0
+example: batch [unit, complete, event on a stale stream]
+  grouped transaction refused       -> fall back: unit commits, then complete
+  crash between those two commits   -> stream tail 1
 ```
 
 The fallback calls `append_atomic` in order and preserves every result in its
