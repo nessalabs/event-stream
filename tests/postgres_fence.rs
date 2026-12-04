@@ -145,3 +145,66 @@ async fn frozen_writer_cannot_block_the_next_leader_forever() {
     assert_eq!(reopened.fence().await.unwrap(), FenceEpoch(2));
     connection.abort();
 }
+
+#[tokio::test]
+async fn a_batch_commits_all_its_events_or_none() {
+    let Ok(url) = std::env::var("EVENT_STREAM_POSTGRES_URL") else {
+        return;
+    };
+    let base = options(Arc::new(Connect(url.clone())), "batch");
+    let store = PostgresStore::open(base.clone()).await.unwrap();
+    let stream = store
+        .create_if_absent(&StreamId::new("save").unwrap())
+        .await
+        .unwrap();
+    let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    client
+        .batch_execute(&format!(
+            "CREATE FUNCTION \"{s}\".refuse_complete() RETURNS trigger AS $$
+               BEGIN
+                 IF NEW.event_id = 'complete' THEN RAISE EXCEPTION 'refused'; END IF;
+                 RETURN NEW;
+               END $$ LANGUAGE plpgsql;
+             CREATE TRIGGER refuse_complete BEFORE INSERT ON \"{s}\".es_records
+               FOR EACH ROW EXECUTE FUNCTION \"{s}\".refuse_complete();",
+            s = base.schema
+        ))
+        .await
+        .unwrap();
+    let batch = |ids: &[&str]| {
+        AppendBatch::new(
+            ids.iter()
+                .map(|id| AppendRequest {
+                    stream: stream.clone(),
+                    event: common::event(id, b"x"),
+                })
+                .collect(),
+            AppendBatchLimits {
+                max_records: 64,
+                max_bytes: 1024 * 1024,
+            },
+        )
+        .unwrap()
+    };
+
+    let refused = store.append_batch(&batch(&["unit", "complete"])).await;
+    assert!(refused.iter().all(Result::is_err), "{refused:?}");
+    assert_eq!(store.bounds(&stream).await.unwrap().tail.offset, 0);
+
+    client
+        .batch_execute(&format!(
+            "DROP TRIGGER refuse_complete ON \"{}\".es_records",
+            base.schema
+        ))
+        .await
+        .unwrap();
+    let before = store.changes_since(Revision(0), 64).await.unwrap().through;
+    let applied = store.append_batch(&batch(&["unit", "complete"])).await;
+    assert!(applied.iter().all(Result::is_ok), "{applied:?}");
+    assert_eq!(store.bounds(&stream).await.unwrap().tail.offset, 2);
+    let after = store.changes_since(before, 64).await.unwrap().through;
+    assert_eq!(after.0, before.0 + 1);
+}

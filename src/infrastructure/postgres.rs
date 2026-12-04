@@ -665,6 +665,14 @@ impl PostgresStore {
         Ok(Fenced::Applied(receipts))
     }
 
+    async fn append_each(&self, batch: &AppendBatch) -> Vec<Result<AppendReceipt>> {
+        let mut results = Vec::with_capacity(batch.items().len());
+        for item in batch.items() {
+            results.push(self.append_atomic(&item.stream, item.event.clone()).await);
+        }
+        results
+    }
+
     async fn create(&self, id: &StreamId, incarnation: IncarnationId) -> Result<Fenced<StreamKey>> {
         let mut client = self.connection().await?;
         let tx = self.begin(&mut client).await?;
@@ -1001,6 +1009,37 @@ impl EventStore for PostgresStore {
                 },
                 None => Error::StreamNotFound,
             }),
+        }
+    }
+
+    async fn append_batch(&self, batch: &AppendBatch) -> Vec<Result<AppendReceipt>> {
+        let count = batch.items().len();
+        let items: Vec<_> = batch
+            .items()
+            .iter()
+            .map(|item| (&item.stream, &item.event))
+            .collect();
+        match self.append_items(&items).await {
+            Ok(Fenced::Applied(receipts)) => receipts.into_iter().map(Ok).collect(),
+            Ok(Fenced::Deposed { fence }) => vec![Err(Error::Deposed { fence }); count],
+            Ok(Fenced::Stale(_)) => self.append_each(batch).await,
+            Err(error) if isolated_append_error(&error) => self.append_each(batch).await,
+            Err(Error::CommitUnknown { .. }) => batch
+                .items()
+                .iter()
+                .map(|item| {
+                    Err(Error::CommitUnknown {
+                        event_id: item.event.id.clone(),
+                    })
+                })
+                .collect(),
+            Err(error) if error.ends_runtime() => vec![Err(error); count],
+            Err(error) => vec![
+                Err(Error::StoreWriteFailed(format!(
+                    "append batch rolled back: {error}"
+                )));
+                count
+            ],
         }
     }
 
@@ -1479,4 +1518,17 @@ impl ChangeFeed for PostgresStore {
     fn wake(&self) -> ChangeWake {
         self.waker.subscribe()
     }
+}
+
+fn isolated_append_error(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::PayloadTooLarge
+            | Error::StreamNotFound
+            | Error::StaleIncarnation { .. }
+            | Error::StreamUnavailable { .. }
+            | Error::IdempotencyConflict { .. }
+            | Error::OffsetOverflow
+            | Error::CapacityExceeded
+    )
 }
