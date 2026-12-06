@@ -155,8 +155,14 @@ operator: recreate_in(tx, schema, fence 8)  -> empty store, fence 8, commits wit
 A wakes: PostgresStore::open(fence = 7)     -> Err(Deposed { fence: 8 })
 ```
 
-Pass a fence above every epoch the deployment has used. `recreate_in` drops the
-whole schema, so the schema must hold nothing but the store.
+Pass a fence above every epoch the deployment has used. `recreate_in` drops
+every table in the schema, so the schema must hold nothing but the store. The
+schema itself stays, with its owner.
+
+The store makes its schema only when the schema is missing. A database role
+that owns the schema but may not create schemas can therefore open and
+recreate the store: have a role that may create schemas run
+`CREATE SCHEMA ... AUTHORIZATION` for it first.
 
 Run the shared contract against a local Postgres with:
 

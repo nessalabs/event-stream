@@ -256,10 +256,10 @@ fn quoted(schema: &str) -> String {
     format!("\"{schema}\"")
 }
 
-fn schema_sql(s: &str) -> String {
+/// The store's tables, in a schema that already exists.
+fn tables_sql(s: &str) -> String {
     format!(
-        "CREATE SCHEMA IF NOT EXISTS {s};
-         CREATE TABLE IF NOT EXISTS {s}.es_store(
+        "CREATE TABLE IF NOT EXISTS {s}.es_store(
            singleton boolean PRIMARY KEY CHECK(singleton),
            format_version integer NOT NULL,
            fence bigint NOT NULL CHECK(fence>=0),
@@ -301,6 +301,32 @@ fn schema_sql(s: &str) -> String {
          INSERT INTO {s}.es_store(singleton,format_version,fence,revision)
            VALUES(true,{POSTGRES_FORMAT_VERSION},0,0) ON CONFLICT DO NOTHING;"
     )
+}
+
+/// Makes the store's tables, and its schema only when the schema is missing.
+/// `CREATE SCHEMA IF NOT EXISTS` checks the right to create schemas before it
+/// looks for the schema, so a role that owns its schema but may not create
+/// one would be refused by a statement that had nothing to do.
+async fn create_in<C: GenericClient + Sync>(client: &C, schema: &str) -> Result<()> {
+    let name = quoted(schema);
+    let missing: bool = client
+        .query_one(
+            "SELECT NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname=$1)",
+            &[&schema],
+        )
+        .await
+        .map_err(|e| sql_error("look up schema", e))?
+        .get(0);
+    if missing {
+        client
+            .batch_execute(&format!("CREATE SCHEMA IF NOT EXISTS {name}"))
+            .await
+            .map_err(|e| sql_error("create schema", e))?;
+    }
+    client
+        .batch_execute(&tables_sql(&name))
+        .await
+        .map_err(|e| sql_error("create store tables", e))
 }
 
 fn sql_error(action: &str, error: tokio_postgres::Error) -> Error {
@@ -365,10 +391,11 @@ impl PostgresStore {
     /// A fence lives in the store, so a store that does not exist has no
     /// fence: whoever opens it first sets it, at any epoch. An operator that
     /// wipes a deployment must therefore never leave the store missing. This
-    /// drops the whole schema (the store owns it), makes it again and sets the
-    /// fence, so a handle from before the wipe is refused as soon as the
-    /// caller's transaction commits. Nothing changes if that transaction rolls
-    /// back.
+    /// drops every table in the schema (the store owns it), makes the store's
+    /// tables again and sets the fence. The schema itself stays, with its
+    /// owner, so a role that owns the schema but may not create one can run
+    /// this. A handle from before the wipe is refused as soon as the caller's
+    /// transaction commits. Nothing changes if that transaction rolls back.
     pub async fn recreate_in(
         transaction: &tokio_postgres::Transaction<'_>,
         schema: &str,
@@ -383,13 +410,22 @@ impl PostgresStore {
             .execute("SELECT pg_advisory_xact_lock(hashtext($1))", &[&schema])
             .await
             .map_err(|e| sql_error("lock schema creation", e))?;
-        transaction
-            .batch_execute(&format!(
-                "DROP SCHEMA IF EXISTS {name} CASCADE; {}",
-                schema_sql(&name)
-            ))
+        let tables = transaction
+            .query(
+                "SELECT tablename::text FROM pg_tables WHERE schemaname=$1 ORDER BY tablename",
+                &[&schema],
+            )
             .await
-            .map_err(|e| sql_error("recreate schema", e))?;
+            .map_err(|e| sql_error("list store tables", e))?;
+        for table in tables {
+            let table: String = table.get(0);
+            let table = table.replace('"', "\"\"");
+            transaction
+                .batch_execute(&format!("DROP TABLE {name}.\"{table}\" CASCADE"))
+                .await
+                .map_err(|e| sql_error("drop store table", e))?;
+        }
+        create_in(transaction, schema).await?;
         transaction
             .execute(
                 &format!("UPDATE {name}.es_store SET fence=$1 WHERE singleton"),
@@ -944,9 +980,7 @@ impl EventStore for PostgresStore {
             .map_err(|e| sql_error("look up store", e))?
             .get(0);
         if !exists {
-            tx.batch_execute(&schema_sql(&quoted(&store.options.schema)))
-                .await
-                .map_err(|e| sql_error("create schema", e))?;
+            create_in(&tx, &store.options.schema).await?;
         }
         let version: i32 = tx
             .query_one(

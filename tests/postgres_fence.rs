@@ -278,3 +278,83 @@ async fn a_recreated_store_is_empty_and_refuses_the_older_epoch() {
         Err(Error::InvalidConfig(_))
     ));
 }
+
+/// A role that owns the store's schema but may not create schemas can
+/// recreate the store, and the schema and its new tables stay that role's.
+#[tokio::test]
+async fn a_role_that_owns_the_schema_recreates_the_store_without_creating_schemas() {
+    let Ok(url) = std::env::var("EVENT_STREAM_POSTGRES_URL") else {
+        return;
+    };
+    let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    let name = schema("owned");
+    let role = format!("{name}_role");
+    client
+        .batch_execute(&format!("CREATE ROLE \"{role}\" NOLOGIN"))
+        .await
+        .unwrap();
+    client
+        .batch_execute(&format!(
+            "CREATE SCHEMA IF NOT EXISTS \"{name}\" AUTHORIZATION \"{role}\";
+             CREATE TABLE IF NOT EXISTS \"{name}\".left_over(id integer);
+             ALTER TABLE \"{name}\".left_over OWNER TO \"{role}\";"
+        ))
+        .await
+        .unwrap();
+
+    let wipe = client.transaction().await.unwrap();
+    wipe.batch_execute(&format!("SET LOCAL ROLE \"{role}\""))
+        .await
+        .unwrap();
+    let cannot_create: bool = wipe
+        .query_one(
+            "SELECT NOT has_database_privilege(current_user, current_database(), 'CREATE')",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(cannot_create, "the role must not be able to create schemas");
+    PostgresStore::recreate_in(&wipe, &name, FenceEpoch(4))
+        .await
+        .unwrap();
+    wipe.commit().await.unwrap();
+
+    let owners = client
+        .query(
+            "SELECT tablename::text, tableowner::text FROM pg_tables WHERE schemaname=$1",
+            &[&name],
+        )
+        .await
+        .unwrap();
+    assert!(!owners.is_empty());
+    for row in &owners {
+        let (table, owner): (String, String) = (row.get(0), row.get(1));
+        assert_ne!(table, "left_over", "every older table is dropped");
+        assert_eq!(owner, role, "table {table}");
+    }
+    let owner: String = client
+        .query_one(
+            "SELECT pg_get_userbyid(nspowner)::text FROM pg_namespace WHERE nspname=$1",
+            &[&name],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(owner, role);
+    let fence: i64 = client
+        .query_one(&format!("SELECT fence FROM \"{name}\".es_store"), &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(fence, 4);
+    client
+        .batch_execute(&format!(
+            "DROP SCHEMA \"{name}\" CASCADE; DROP ROLE \"{role}\";"
+        ))
+        .await
+        .unwrap();
+}
