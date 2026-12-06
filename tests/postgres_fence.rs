@@ -208,3 +208,73 @@ async fn a_batch_commits_all_its_events_or_none() {
     let after = store.changes_since(before, 64).await.unwrap().through;
     assert_eq!(after.0, before.0 + 1);
 }
+
+/// A wiped store must not be open to the epoch that held it before the wipe.
+/// `recreate_in` leaves an empty store whose fence is already raised, and
+/// does nothing when the caller's transaction rolls back.
+#[tokio::test]
+async fn a_recreated_store_is_empty_and_refuses_the_older_epoch() {
+    let Ok(url) = std::env::var("EVENT_STREAM_POSTGRES_URL") else {
+        return;
+    };
+    let db = database().unwrap();
+    let base = options(db, "recreate");
+    let at = |epoch: u64| PostgresOptions {
+        fence: FenceEpoch(epoch),
+        ..base.clone()
+    };
+    let old = PostgresStore::open(at(3)).await.unwrap();
+
+    let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    let lifetimes = format!("\"{}\".es_lifetimes", base.schema);
+    client
+        .execute(
+            &format!(
+                "INSERT INTO {lifetimes}(lifetime,public_id,incarnation)
+                 VALUES(1,'kept',decode(repeat('00',16),'hex'))"
+            ),
+            &[],
+        )
+        .await
+        .unwrap();
+    let count = format!("SELECT count(*) FROM {lifetimes}");
+
+    let rolled_back = client.transaction().await.unwrap();
+    PostgresStore::recreate_in(&rolled_back, &base.schema, FenceEpoch(9))
+        .await
+        .unwrap();
+    rolled_back.rollback().await.unwrap();
+    assert_eq!(old.fence().await.unwrap(), FenceEpoch(3));
+    let rows: i64 = client.query_one(&count, &[]).await.unwrap().get(0);
+    assert_eq!(rows, 1);
+
+    let wipe = client.transaction().await.unwrap();
+    PostgresStore::recreate_in(&wipe, &base.schema, FenceEpoch(9))
+        .await
+        .unwrap();
+    wipe.commit().await.unwrap();
+
+    assert!(matches!(
+        PostgresStore::open(at(3)).await,
+        Err(Error::Deposed {
+            fence: FenceEpoch(9)
+        })
+    ));
+    assert!(matches!(
+        PostgresStore::open(at(8)).await,
+        Err(Error::Deposed { .. })
+    ));
+    let new = PostgresStore::open(at(9)).await.unwrap();
+    assert_eq!(new.fence().await.unwrap(), FenceEpoch(9));
+    let rows: i64 = client.query_one(&count, &[]).await.unwrap().get(0);
+    assert_eq!(rows, 0);
+
+    let bad = client.transaction().await.unwrap();
+    assert!(matches!(
+        PostgresStore::recreate_in(&bad, "not a name", FenceEpoch(1)).await,
+        Err(Error::InvalidConfig(_))
+    ));
+}
