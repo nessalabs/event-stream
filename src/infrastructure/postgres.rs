@@ -89,15 +89,6 @@ impl PostgresOptions {
     }
 
     fn validate(&self) -> Result<()> {
-        let identifier = |name: &str| {
-            let bytes = name.as_bytes();
-            !bytes.is_empty()
-                && bytes.len() <= 63
-                && (bytes[0].is_ascii_lowercase() || bytes[0] == b'_')
-                && bytes
-                    .iter()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
-        };
         if !identifier(&self.schema) {
             return Err(Error::InvalidConfig("invalid Postgres schema name".into()));
         }
@@ -246,6 +237,18 @@ impl Sql {
     }
 }
 
+/// A name this adapter will put in SQL: lowercase ASCII letters, digits and
+/// `_`, not starting with a digit, at most 63 bytes.
+fn identifier(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 63
+        && (bytes[0].is_ascii_lowercase() || bytes[0] == b'_')
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+}
+
 /// The schema name as a quoted identifier, so a name that is also an SQL
 /// keyword (`user`, say) still works. Validation allows only lowercase ASCII
 /// letters, digits and `_`, so the quotes never need escaping.
@@ -356,6 +359,47 @@ struct NameWrite {
 }
 
 impl PostgresStore {
+    /// Replace the store in `schema` with an empty one whose fence is already
+    /// at `fence`, inside the caller's transaction.
+    ///
+    /// A fence lives in the store, so a store that does not exist has no
+    /// fence: whoever opens it first sets it, at any epoch. An operator that
+    /// wipes a deployment must therefore never leave the store missing. This
+    /// drops the whole schema (the store owns it), makes it again and sets the
+    /// fence, so a handle from before the wipe is refused as soon as the
+    /// caller's transaction commits. Nothing changes if that transaction rolls
+    /// back.
+    pub async fn recreate_in(
+        transaction: &tokio_postgres::Transaction<'_>,
+        schema: &str,
+        fence: FenceEpoch,
+    ) -> Result<()> {
+        if !identifier(schema) {
+            return Err(Error::InvalidConfig("invalid Postgres schema name".into()));
+        }
+        let epoch = as_i64(fence.0)?;
+        let name = quoted(schema);
+        transaction
+            .execute("SELECT pg_advisory_xact_lock(hashtext($1))", &[&schema])
+            .await
+            .map_err(|e| sql_error("lock schema creation", e))?;
+        transaction
+            .batch_execute(&format!(
+                "DROP SCHEMA IF EXISTS {name} CASCADE; {}",
+                schema_sql(&name)
+            ))
+            .await
+            .map_err(|e| sql_error("recreate schema", e))?;
+        transaction
+            .execute(
+                &format!("UPDATE {name}.es_store SET fence=$1 WHERE singleton"),
+                &[&epoch],
+            )
+            .await
+            .map_err(|e| sql_error("seed fence", e))?;
+        Ok(())
+    }
+
     async fn connection(&self) -> Result<PostgresConnection> {
         if self.closed.load(Ordering::Acquire) {
             return Err(Error::Closed);

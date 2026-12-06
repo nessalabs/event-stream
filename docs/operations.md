@@ -141,6 +141,23 @@ and `idle_in_transaction_timeout` (default 10 s), so a leader that froze in the
 middle of a write cannot keep the next one out. See [the fence](state/fence.md) and
 [the change feed](state/change-feed.md).
 
+To wipe a shared store, call `PostgresStore::recreate_in(transaction, schema, fence)`
+inside the transaction that wipes the rest of the deployment. Do not drop the
+schema yourself. The fence is a row in the store, so a store that is missing has
+no fence, and the first handle to open it sets one at whatever epoch it holds.
+
+```text
+fence is 7, leader A (epoch 7) is paused
+operator: DROP SCHEMA                       -> no store, no fence
+A wakes: PostgresStore::open(fence = 7)     -> makes the store, fence 7, A writes
+
+operator: recreate_in(tx, schema, fence 8)  -> empty store, fence 8, commits with tx
+A wakes: PostgresStore::open(fence = 7)     -> Err(Deposed { fence: 8 })
+```
+
+Pass a fence above every epoch the deployment has used. `recreate_in` drops the
+whole schema, so the schema must hold nothing but the store.
+
 Run the shared contract against a local Postgres with:
 
 ```sh
