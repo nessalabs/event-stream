@@ -335,7 +335,7 @@ impl Probe {
 
     fn register(&self, stream: &StreamKey, id: &EventId) {
         let mut state = self.inner.lock().expect("performance probe poisoned");
-        let sampled = stable_hash(stream, id) % state.sample_modulus == 0;
+        let sampled = stable_hash(stream, id).is_multiple_of(state.sample_modulus);
         state
             .pending
             .entry((stream.clone(), id.clone()))
@@ -2298,7 +2298,7 @@ fn should_sample(producer: usize, index: usize, events: usize, producers: usize)
     let total_index = producer.saturating_mul(events).saturating_add(index);
     let total = events.saturating_mul(producers);
     let stride = total.div_ceil(MAX_LATENCY_SAMPLES).max(1);
-    total_index % stride == 0
+    total_index.is_multiple_of(stride)
 }
 
 fn stable_hash(stream: &StreamKey, id: &EventId) -> u64 {

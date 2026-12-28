@@ -265,7 +265,9 @@ pub fn install_sqlite_vfs_recorder() -> Result<(), String> {
             return Err("SQLite recorder VFS is already installed".into());
         }
         REAL_VFS_VERSION.store((*real).iVersion as u64, Ordering::Relaxed);
-        if std::mem::size_of::<WrappedFile>() % std::mem::align_of::<ffi::sqlite3_file>() != 0 {
+        if !std::mem::size_of::<WrappedFile>()
+            .is_multiple_of(std::mem::align_of::<ffi::sqlite3_file>())
+        {
             return Err("SQLite recorder file wrapper alignment".into());
         }
         let mut wrapper = Box::new(ptr::read(real));

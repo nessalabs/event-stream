@@ -58,7 +58,7 @@ impl Cursor {
         let bytes = token.as_bytes();
         if bytes.len() < MIN_CURSOR_TOKEN_BYTES
             || bytes.len() > MAX_CURSOR_TOKEN_BYTES
-            || (bytes.len() - TOKEN_PREFIX.len()) % 2 != 0
+            || !(bytes.len() - TOKEN_PREFIX.len()).is_multiple_of(2)
         {
             return Err(CursorTokenError::InvalidLength);
         }
