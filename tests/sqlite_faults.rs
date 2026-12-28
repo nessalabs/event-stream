@@ -348,7 +348,8 @@ unsafe fn install_fault_vfs() {
     let real = ffi::sqlite3_vfs_find(ptr::null());
     assert!(!real.is_null());
     REAL_VFS.store(real, Ordering::SeqCst);
-    assert!(std::mem::size_of::<WrappedFile>() % std::mem::align_of::<ffi::sqlite3_file>() == 0);
+    assert!(std::mem::size_of::<WrappedFile>()
+        .is_multiple_of(std::mem::align_of::<ffi::sqlite3_file>()));
     let mut wrapper = Box::new(ptr::read(real));
     wrapper.zName = VFS_NAME.as_ptr().cast::<c_char>();
     wrapper.szOsFile = wrapper

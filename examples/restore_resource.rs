@@ -842,7 +842,7 @@ mod enabled {
                         validate_one_record(restored.as_ref().unwrap(), &mapping.new, stream_index)
                             .await?;
                     }
-                    FixtureShape::ReceiptHeavy if mappings % 2 == 0 => {
+                    FixtureShape::ReceiptHeavy if mappings.is_multiple_of(2) => {
                         pending_receipt_original = Some((stream_index, mapping.new.clone()));
                     }
                     FixtureShape::ReceiptHeavy => {

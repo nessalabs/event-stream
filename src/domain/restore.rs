@@ -26,7 +26,7 @@ impl BackupIdentity {
             return Err(ValidationError::InvalidIdentifier);
         }
         let mut bytes = [0u8; 32];
-        for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+        for (index, pair) in value.as_bytes().as_chunks::<2>().0.iter().enumerate() {
             let high = hex_digit(pair[0]).ok_or(ValidationError::InvalidIdentifier)?;
             let low = hex_digit(pair[1]).ok_or(ValidationError::InvalidIdentifier)?;
             bytes[index] = (high << 4) | low;

@@ -2,7 +2,7 @@
 name = "event-stream"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 publish = false
 
 [features]
@@ -18,16 +18,16 @@ postgres = ["dep:tokio-postgres"]
 
 [dependencies]
 async-trait = "=0.1.92"
-tokio = { version = "=1.53.1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+tokio = { version = "=1.55.1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 uuid = { version = "=1.26.0", features = ["v4"] }
-rusqlite = { version = "=0.40.2", features = ["bundled"], optional = true }
+rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }
 
 fs2 = { version = "=0.4.3", optional = true }
 sha2 = { version = "=0.10.9", optional = true }
 tokio-postgres = { version = "=0.7.19", optional = true, default-features = false, features = ["runtime"] }
 
 [dev-dependencies]
-libc = "=0.2.189"
+libc = "=0.2.192"
 
 [[example]]
 name = "snapshot_recovery"

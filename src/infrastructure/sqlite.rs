@@ -725,9 +725,10 @@ fn worker(
             c
         }
         Err(e) => {
-            let _ = ready.send(Err(e));
+            drop(ownership);
             shared.state.store(FAULTED, Ordering::Release);
             shared.stopped.notify_waiters();
+            let _ = ready.send(Err(e));
             return;
         }
     };
