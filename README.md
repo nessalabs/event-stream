@@ -17,7 +17,7 @@ proven to survive power loss.
 
 ## Get started
 
-You need Rust 1.85+.
+You need Rust 1.89+.
 
 ```sh
 cargo test --locked --all-features --all-targets
