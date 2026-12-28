@@ -2,13 +2,13 @@
 
 Execution status: in progress. This checklist specifies required checks, not a release claim.
 
-The library currently declares Rust 1.85 and keeps SQLite and decoding optional. `Cargo.lock` pins the tested dependency resolution. The package remains unpublished while acceptance and performance evidence are incomplete.
+The library currently declares Rust 1.89 and keeps SQLite and decoding optional. `Cargo.lock` pins the tested dependency resolution. The package remains unpublished while acceptance and performance evidence are incomplete.
 
 Operational behavior is described in [running and recovering a local store](operations.md).
 
 ## Automated contracts
 
-The repository workflow `.github/workflows/core.yml` runs the shared adapter, runtime, decoder, and process-crash tests on Linux and macOS with stable Rust, plus Linux with Rust 1.85. It also compiles the domain without external dependencies and runs the custom-store, reconnect, and custom-decoder examples. Feature-off tests verify that optional adapters are not required by the core.
+The repository workflow `.github/workflows/core.yml` runs the shared adapter, runtime, decoder, and process-crash tests on Linux and macOS with stable Rust, plus Linux with Rust 1.89. It also compiles the domain without external dependencies and runs the custom-store, reconnect, and custom-decoder examples. Feature-off tests verify that optional adapters are not required by the core.
 
 The workflow is configured locally. No remote workflow execution is claimed until its actual result is inspected. Linux remains an unverified target until those tests run there. Local macOS evidence does not establish Linux locking or filesystem behavior.
 
