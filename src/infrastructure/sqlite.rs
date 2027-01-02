@@ -120,6 +120,11 @@ pub struct SqliteOptions {
     /// SQLite database-page quota. Journal files may temporarily use more disk space.
     pub max_database_pages: u32,
     pub busy_timeout: Duration,
+    /// Ask the operating system to push each commit through the drive's own
+    /// cache (`synchronous=EXTRA` and, on macOS, `fullfsync`). Off by default
+    /// because each commit then waits for the drive. This asks for the flush;
+    /// it does not prove that a given drive obeys it.
+    pub flush_drive_cache: bool,
     pub max_lifecycle_receipts: usize,
     pub max_lifecycle_receipt_bytes: usize,
     pub max_retired_lifetimes: usize,
@@ -189,6 +194,7 @@ impl SqliteOptions {
             sqlite_cache_kib: 4096,
             max_database_pages: 262_144,
             busy_timeout: Duration::from_secs(5),
+            flush_drive_cache: false,
             max_lifecycle_receipts: 10_000,
             max_lifecycle_receipt_bytes: 4 * 1024 * 1024,
             max_retired_lifetimes: 10_000,
@@ -968,8 +974,15 @@ fn open_connection(path: &Path, options: &SqliteOptions) -> Result<Connection> {
     let existing_version = inspect_existing_format(&conn)?;
     conn.pragma_update(None, "journal_mode", "DELETE")
         .map_err(|e| write_error("set journal mode", e))?;
-    conn.pragma_update(None, "synchronous", "FULL")
+    let synchronous = if options.flush_drive_cache {
+        "EXTRA"
+    } else {
+        "FULL"
+    };
+    conn.pragma_update(None, "synchronous", synchronous)
         .map_err(|e| write_error("set synchronous mode", e))?;
+    conn.pragma_update(None, "fullfsync", options.flush_drive_cache)
+        .map_err(|e| write_error("set drive cache flush", e))?;
     conn.pragma_update(None, "foreign_keys", true)
         .map_err(|e| write_error("enable foreign keys", e))?;
     conn.pragma_update(None, "cache_size", -(options.sqlite_cache_kib as i64))
@@ -1313,6 +1326,9 @@ fn verify_configuration(conn: &Connection, options: &SqliteOptions) -> Result<()
     let sync: i64 = conn
         .pragma_query_value(None, "synchronous", |r| r.get(0))
         .map_err(|e| write_error("read synchronous", e))?;
+    let fullfsync: bool = conn
+        .pragma_query_value(None, "fullfsync", |r| r.get(0))
+        .map_err(|e| write_error("read drive cache flush", e))?;
     let fk: i64 = conn
         .pragma_query_value(None, "foreign_keys", |r| r.get(0))
         .map_err(|e| write_error("read foreign keys", e))?;
@@ -1332,13 +1348,14 @@ fn verify_configuration(conn: &Connection, options: &SqliteOptions) -> Result<()
         return Err(Error::CapacityExceeded);
     }
     if !journal.eq_ignore_ascii_case("delete")
-        || sync != 2
+        || sync != if options.flush_drive_cache { 3 } else { 2 }
+        || fullfsync != options.flush_drive_cache
         || fk != 1
         || cache_size != -(options.sqlite_cache_kib as i64)
         || temp_store != 2
         || busy_timeout != options.busy_timeout.as_millis() as i64
     {
-        return Err(Error::InvalidConfig(format!("effective SQLite settings differ: journal_mode={journal}, synchronous={sync}, foreign_keys={fk}, cache_size={cache_size}, temp_store={temp_store}, busy_timeout={busy_timeout}")));
+        return Err(Error::InvalidConfig(format!("effective SQLite settings differ: journal_mode={journal}, synchronous={sync}, fullfsync={fullfsync}, foreign_keys={fk}, cache_size={cache_size}, temp_store={temp_store}, busy_timeout={busy_timeout}")));
     }
     Ok(())
 }
@@ -2839,6 +2856,21 @@ mod append_staging_tests {
                     event_id: item.event.id.clone()
                 })
             );
+        }
+    }
+
+    #[test]
+    fn a_commit_is_pushed_through_the_drive_cache_only_when_asked() {
+        for (asked, synchronous) in [(false, 2), (true, 3)] {
+            let db = Database::new();
+            let mut options = SqliteOptions::new(db.path());
+            options.flush_drive_cache = asked;
+            let conn = open_connection(&db.path(), &options).unwrap();
+            let read = |name| -> i64 { conn.pragma_query_value(None, name, |r| r.get(0)).unwrap() };
+            assert_eq!(read("synchronous"), synchronous);
+            assert_eq!(read("fullfsync"), i64::from(asked));
+            options.flush_drive_cache = !asked;
+            assert!(verify_configuration(&conn, &options).is_err());
         }
     }
 

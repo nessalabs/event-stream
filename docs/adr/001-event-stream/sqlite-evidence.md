@@ -16,7 +16,8 @@ The adapter selected these settings:
 
 ```text
 journal_mode       = DELETE
-synchronous        = FULL
+synchronous        = FULL (EXTRA with flush_drive_cache)
+fullfsync          = OFF (ON with flush_drive_cache)
 foreign_keys       = ON
 busy_timeout       = 5000 ms
 cache_size         = -4096 KiB

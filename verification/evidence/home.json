@@ -7885,6 +7885,13 @@
       "build_id": null,
       "experiments": [],
       "summary": "Store fence, stream catalog and change feed for shared stores (enterprise piece 2, P2-1). New FencedStore, StreamCatalog and ChangeFeed ports with memory, SQLite and Postgres (feature postgres) adapters. All-feature/all-target tests pass 364 cases locally with a Postgres 16 database; the fence contract (including two runtimes on one store with a deposed writer) passes on memory, SQLite and Postgres. Two new models (StoreFence 215 states, ChangeFeed 83 states) pass, and all 20 semantic negative controls break their rule. No fresh performance measurements in this repository."
+    },
+    {
+      "number": 122,
+      "status": "not_measured",
+      "build_id": null,
+      "experiments": [],
+      "summary": "SqliteOptions::flush_drive_cache asks for each commit to go through the drive's cache (synchronous=EXTRA, fullfsync). Off by default. The effective settings are read back. No power cut was tried and no fresh performance measurements were made in this repository."
     }
   ]
 }
