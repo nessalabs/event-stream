@@ -10,6 +10,8 @@ Open `Runtime<SqliteStore>` once and clone that runtime's handles for producers 
 
 The SQLite adapter uses a dedicated worker and verifies its configured SQLite settings. Its declared profile is `ProcessRestart`. This means the tested guarantee concerns normal restarts and terminated processes. It does not promise survival across sudden device power loss.
 
+A drive keeps recent writes in its own cache. When power is lost, that cache can be lost too. Set `SqliteOptions::flush_drive_cache` to ask for each commit to go through the cache before the append returns. SQLite then runs with `synchronous=EXTRA`, and on macOS with `fullfsync`. Each commit waits for the drive, so it takes longer. The setting is off by default. The declared profile stays `ProcessRestart`, because no test here cuts the power.
+
 ## Stop without losing track of accepted work
 
 Stop offering new work, then call `shutdown(timeout)`. Inspect the returned report:
